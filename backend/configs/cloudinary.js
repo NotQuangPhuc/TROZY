@@ -12,7 +12,7 @@ const avatarStorage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: {
     folder: 'user_avatars', // Tên thư mục trên Cloudinary
-    allowed_formats: ['jpg', 'png', 'jpeg'],
+    allowed_formats: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
   },
 });
 
@@ -20,7 +20,7 @@ const baiVietStorage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: {
     folder: 'bai_viet_images', // Ảnh bài viết sẽ vào đây
-    allowed_formats: ['jpg', 'png', 'jpeg'],
+    allowed_formats: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
   },
 });
 
@@ -28,7 +28,7 @@ const anhTinDangStorage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: {
     folder: 'anh_tin_dang_images', // Ảnh bài viết sẽ vào đây
-    allowed_formats: ['jpg', 'png', 'jpeg'],
+    allowed_formats: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'],
   },
 });
 

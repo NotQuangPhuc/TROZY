@@ -61,7 +61,7 @@ export default function App() {
             onGoToLogin={() => setCurrentScreen('login')} 
             onGoToRegister={() => setCurrentScreen('register')} 
             onGoToDetail={goToDetail} 
-            onGoToBlogDetail={goToBlogDetail} // ✅ TRUYỀN HÀM XUỐNG HOMESCREEN
+            onGoToBlogDetail={goToBlogDetail}
           />
         );
       case 'saved':
@@ -97,7 +97,7 @@ export default function App() {
               setEditingListing(null); 
             }}
             editData={editingListing}  
-            onGoToBuyPackage={() => setCurrentTab('buyPackage')} // ✅ THÊM DÒNG NÀY LÀ XONG
+            onGoToBuyPackage={() => setCurrentTab('buyPackage')}
           />
         );
       case 'manage':
@@ -105,7 +105,7 @@ export default function App() {
           <ManageListingsScreen 
             user={user}
             onGoBack={() => {
-              setCurrentTab('home');
+              setCurrentTab('post');
               setEditingListing(null); 
             }}
             onEditListing={(listing: any) => {

@@ -1,4 +1,5 @@
-const IP_ADDRESS = '192.168.31.121'; 
+//const IP_ADDRESS = '192.168.31.121';//wifi
+const IP_ADDRESS = '172.20.10.5';
 const PORT = '3000';
 const BASE_URL = `http://${IP_ADDRESS}:${PORT}/api`;
 
@@ -8,8 +9,9 @@ export const API_ENDPOINTS = {
 // === NGƯỜI DÙNG ===
   LOGIN: `${BASE_URL}/nguoi_dung/login`,
   REGISTER: `${BASE_URL}/nguoi_dung/register`,
-  GET_ALL_USERS: `${BASE_URL}/nguoi_dung`,
-  USER: `${BASE_URL}/nguoi_dung`, // Dùng cái này cho các thao tác CRUD user
+  GET_ALL_USERS: `${BASE_URL}/nguoi_dung/users`,
+  USER: `${BASE_URL}/nguoi_dung/users`,
+  UPDATE_AVATAR: (id: number) => `${BASE_URL}/nguoi_dung/update-avatar/${id}`,
 
 // === ĐỊA CHỈ ===
   PROVINCES: `${BASE_URL}/tinh-thanh`,
@@ -22,6 +24,7 @@ export const API_ENDPOINTS = {
   TIN_DANG_MY_LISTINGS: (userId: number) => `${BASE_URL}/tin-dang/my-listings?nguoi_dung_id=${userId}`,
   TIN_DANG_HOME: `${BASE_URL}/listings/home`,
   INCREMENT_VIEW: (id: number) => `${BASE_URL}/tin-dang/${id}/increment-view`,
+  INCREMENT_CONTACT: (id: number) => `${BASE_URL}/tin-dang/${id}/increment-contact`,
 
 // === ẢNH TIN ĐĂNG ===
   ANH_TIN_DANG: `${BASE_URL}/anh-tin-dang`,
@@ -52,6 +55,11 @@ export const API_ENDPOINTS = {
 // === GÓI ĐÃ MUA ===
   GOI_DA_MUA: `${BASE_URL}/goi-da-mua`,
   CONFIRM_PAYMENT: (orderId: number) => `${BASE_URL}/goi-da-mua/${orderId}/confirm-payment`,
+
+// === LIÊN HỆ ===
+  LIEN_HE: `${BASE_URL}/lien-he`, 
+  LIEN_HE_BY_TIN_DANG: (tinDangId: number) => `${BASE_URL}/tin-dang/${tinDangId}/lien-he`,
+  SEND_CONTACT: (tinDangId: number) => `${BASE_URL}/tin-dang/${tinDangId}/lien-he`,
 
 };
 

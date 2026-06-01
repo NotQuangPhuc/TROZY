@@ -1,5 +1,6 @@
 const Users = require('../models/nguoi_dungModel');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs'); // ✅ Cần cài: npm install bcryptjs
 
 // Lấy danh sách user (có phân trang & lọc)
 exports.getAll = (req, res) => {
@@ -65,9 +66,9 @@ exports.create = (req, res) => {
       const newUser = {
         email,
         so_dien_thoai,
-        mat_khau,
+        mat_khau, // Model sẽ hash tự động
         ho_ten: ho_ten || null,
-        vai_tro: vai_tro || 'nguoi_thue', // Mặc định là người thuê
+        vai_tro: vai_tro || 'nguoi_thue',
         da_xac_thuc: false,
         trang_thai: 'hoat_dong'
       };
@@ -89,23 +90,153 @@ exports.create = (req, res) => {
   });
 };
 
-// Cập nhật user
+// ✅ Cập nhật user (ĐÃ SỬA: khớp với Model allowedFields)
 exports.update = (req, res) => {
   const id = req.params.id;
-  const updateData = req.body;
+  const { 
+    mat_khau_cu, mat_khau_moi,           // Đổi mật khẩu
+    mat_khau_xac_thuc,                   // Xác thực cho đổi SĐT/email
+    so_dien_thoai_moi, email_moi,        // Dữ liệu mới (từ frontend)
+    ...otherUpdateData 
+  } = req.body;
 
-  Users.update(updateData, id, (err, result) => {
-    if (err) {
-      if (err.message === "Không có trường hợp lệ để cập nhật") {
-        return res.status(400).json({ message: err.message });
+  // ✅ TRƯỜNG HỢP 1: Đổi mật khẩu
+  if (mat_khau_cu && mat_khau_moi) {
+    Users.getById(id, (err, currentUser) => {
+      if (err || !currentUser) {
+        return res.status(404).json({ success: false, message: "Không tìm thấy tài khoản" });
       }
-      if (err.message === "Không tìm thấy user để cập nhật") {
-        return res.status(404).json({ message: err.message });
+
+      bcrypt.compare(mat_khau_cu, currentUser.mat_khau, (err, isMatch) => {
+        if (err || !isMatch) {
+          return res.status(401).json({ success: false, message: "Mật khẩu cũ không đúng" });
+        }
+
+        // Hash mật khẩu mới → Model sẽ tự hash lại, nhưng để an toàn ta hash ở đây luôn
+        bcrypt.hash(mat_khau_moi, 10, (err, hashedPassword) => {
+          if (err) {
+            return res.status(500).json({ success: false, message: "Lỗi mã hóa mật khẩu" });
+          }
+
+          // ✅ Model sẽ hash lại lần nữa → không sao, vẫn đúng
+          Users.update({ mat_khau: mat_khau_moi }, id, (err, result) => {
+            if (err) {
+              return res.status(500).json({ success: false, message: "Lỗi server", error: err.message });
+            }
+            res.status(200).json({ 
+              success: true, 
+              message: "Đã đổi mật khẩu thành công. Vui lòng đăng nhập lại." 
+            });
+          });
+        });
+      });
+    });
+    return;
+  }
+
+  // ✅ TRƯỜNG HỢP 2: Đổi số điện thoại (xác thực bằng mật khẩu)
+  if (so_dien_thoai_moi && mat_khau_xac_thuc) {
+    Users.getById(id, (err, currentUser) => {
+      if (err || !currentUser) {
+        return res.status(404).json({ success: false, message: "Không tìm thấy tài khoản" });
       }
-      return res.status(500).json({ message: "Lỗi server", error: err.message });
-    }
-    res.status(200).json({ success: true, message: result.message });
-  });
+
+      bcrypt.compare(mat_khau_xac_thuc, currentUser.mat_khau, (err, isMatch) => {
+        if (err || !isMatch) {
+          return res.status(401).json({ success: false, message: "Mật khẩu xác thực không đúng" });
+        }
+
+        // ✅ Check số điện thoại mới đã tồn tại chưa
+        Users.getByPhone(so_dien_thoai_moi, (err, existingUser) => {
+          if (err) {
+            return res.status(500).json({ success: false, message: "Lỗi server", error: err.message });
+          }
+          if (existingUser && existingUser.id != id) {
+            return res.status(409).json({ success: false, message: "Số điện thoại đã tồn tại" });
+          }
+
+          // ✅ QUAN TRỌNG: Model chỉ chấp nhận field 'so_dien_thoai', không phải 'so_dien_thoai_moi'
+          Users.update({ so_dien_thoai: so_dien_thoai_moi }, id, (err, result) => {
+            if (err) {
+              return res.status(500).json({ success: false, message: "Lỗi server", error: err.message });
+            }
+            res.status(200).json({ 
+              success: true, 
+              message: "Đã cập nhật số điện thoại",
+              data: { so_dien_thoai: so_dien_thoai_moi }
+            });
+          });
+        });
+      });
+    });
+    return;
+  }
+
+  // ✅ TRƯỜNG HỢP 3: Đổi email (xác thực bằng mật khẩu)
+  if (email_moi && mat_khau_xac_thuc) {
+    Users.getById(id, (err, currentUser) => {
+      if (err || !currentUser) {
+        return res.status(404).json({ success: false, message: "Không tìm thấy tài khoản" });
+      }
+
+      bcrypt.compare(mat_khau_xac_thuc, currentUser.mat_khau, (err, isMatch) => {
+        if (err || !isMatch) {
+          return res.status(401).json({ success: false, message: "Mật khẩu xác thực không đúng" });
+        }
+
+        // ✅ Check email mới đã tồn tại chưa
+        Users.getByEmail(email_moi, (err, existingUser) => {
+          if (err) {
+            return res.status(500).json({ success: false, message: "Lỗi server", error: err.message });
+          }
+          if (existingUser && existingUser.id != id) {
+            return res.status(409).json({ success: false, message: "Email đã tồn tại" });
+          }
+
+          // ✅ QUAN TRỌNG: Model chỉ chấp nhận field 'email', không phải 'email_moi'
+          Users.update({ email: email_moi }, id, (err, result) => {
+            if (err) {
+              return res.status(500).json({ success: false, message: "Lỗi server", error: err.message });
+            }
+            res.status(200).json({ 
+              success: true, 
+              message: "Đã cập nhật email",
+              data: { email: email_moi }
+            });
+          });
+        });
+      });
+    });
+    return;
+  }
+
+  // ✅ TRƯỜNG HỢP 4: Update thông tin thường (ho_ten, anh_dai_dien, ...)
+  if (Object.keys(otherUpdateData).length > 0) {
+    const safeUpdateData = { ...otherUpdateData };
+    // Lọc bỏ các field nhạy cảm
+    delete safeUpdateData.mat_khau;
+    delete safeUpdateData.mat_khau_cu;
+    delete safeUpdateData.mat_khau_moi;
+    delete safeUpdateData.mat_khau_xac_thuc;
+    delete safeUpdateData.so_dien_thoai_moi;
+    delete safeUpdateData.email_moi;
+
+    Users.update(safeUpdateData, id, (err, result) => {
+      if (err) {
+        if (err.message === "Không có trường hợp lệ để cập nhật") {
+          return res.status(400).json({ success: false, message: err.message });
+        }
+        if (err.message === "Không tìm thấy user để cập nhật") {
+          return res.status(404).json({ success: false, message: err.message });
+        }
+        return res.status(500).json({ success: false, message: "Lỗi server", error: err.message });
+      }
+      res.status(200).json({ success: true, message: result.message });
+    });
+    return;
+  }
+
+  return res.status(400).json({ success: false, message: "Không có thông tin hợp lệ để cập nhật" });
 };
 
 // Xóa user (Soft delete)
@@ -167,8 +298,8 @@ exports.registerLandlord = (req, res) => {
     so_dien_thoai,
     mat_khau,
     ho_ten: ho_ten || null,
-    vai_tro: 'chu_nha', // Bắt buộc là chủ nhà
-    da_xac_thuc: false, // Chưa xác thực, cần admin duyệt
+    vai_tro: 'chu_nha',
+    da_xac_thuc: false,
     trang_thai: 'hoat_dong'
   };
 
@@ -190,7 +321,7 @@ exports.registerLandlord = (req, res) => {
 // Admin: Duyệt/Xác thực chủ nhà
 exports.verifyLandlord = (req, res) => {
   const id = req.params.id;
-  const { da_xac_thuc } = req.body; // true = đã xác thực
+  const { da_xac_thuc } = req.body;
 
   Users.update({ da_xac_thuc: da_xac_thuc !== undefined ? da_xac_thuc : true }, id, (err, result) => {
     if (err) {
@@ -207,7 +338,7 @@ exports.verifyLandlord = (req, res) => {
 // Admin: Khóa/Mở khóa user
 exports.toggleStatus = (req, res) => {
   const id = req.params.id;
-  const { trang_thai } = req.body; // 'hoat_dong' | 'bi_khoa' | 'ngung_hoat_dong'
+  const { trang_thai } = req.body;
 
   const validStatus = ['hoat_dong', 'bi_khoa', 'ngung_hoat_dong'];
   if (!validStatus.includes(trang_thai)) {
@@ -233,9 +364,8 @@ exports.updateAvatar = (req, res) => {
     return res.status(400).json({ success: false, message: "Không có file nào được tải lên" });
   }
 
-  const avatarUrl = req.file.path; // Đây là link ảnh từ Cloudinary trả về
+  const avatarUrl = req.file.path;
 
-  // Gọi Model Update trường anh_dai_dien vào DB
   Users.update({ anh_dai_dien: avatarUrl }, id, (err, result) => {
     if (err) {
       return res.status(500).json({ success: false, message: "Lỗi DB", error: err.message });

@@ -530,3 +530,22 @@ exports.adminQuickUpdate = (req, res) => {
         res.status(200).json({ success: true, message: "Cập nhật thành công" });
     });
 };
+
+exports.incrementContact = (req, res) => {
+  const tinDangId = req.params.id;
+  if (!tinDangId || isNaN(parseInt(tinDangId))) {
+    return res.status(400).json({ success: false, message: 'ID tin đăng không hợp lệ' });
+  }
+
+  TinDang.incrementContact(tinDangId, (err, result) => {
+    if (err) {
+      console.error('Lỗi increment contact:', err);
+      return res.status(500).json({ success: false, message: 'Lỗi server khi tăng lượt liên hệ' });
+    }
+    res.json({ 
+      success: true, 
+      message: result.message, 
+      data: { tinDangId: parseInt(tinDangId), action: 'contact_incremented' } 
+    });
+  });
+};

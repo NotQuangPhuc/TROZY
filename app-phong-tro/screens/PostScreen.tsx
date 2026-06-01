@@ -31,10 +31,10 @@ const PostScreen = ({
   const [provinces, setProvinces] = useState<any[]>([]);
   const [districts, setDistricts] = useState<any[]>([]);
   const [selectedProvince, setSelectedProvince] = useState<any>(
-    editData?.tinh_id ? { id: editData.tinh_id, ten: editData.ten_tinh } : null
+    editData?.tinh_id ? { id: editData.tinh_id, ten: editData.ten_tinh || '' } : null
   );
   const [selectedDistrict, setSelectedDistrict] = useState<any>(
-    editData?.quan_huyen_id ? { id: editData.quan_huyen_id, ten: editData.ten_quan } : null
+    editData?.quan_huyen_id ? { id: editData.quan_huyen_id, ten: editData.ten_quan || '' } : null
   );
   const [showProvinceModal, setShowProvinceModal] = useState(false);
   const [showDistrictModal, setShowDistrictModal] = useState(false);
@@ -162,10 +162,11 @@ const PostScreen = ({
     Alert.alert("Xóa ảnh", "Bạn có chắc muốn xóa ảnh này?", [
       { text: "Hủy", style: "cancel" },
       {
-        text: "Xóa", style: "destructive",
+        text: "Xóa", 
+        style: "destructive",
         onPress: () => {
-          setExistingImages(existingImages.filter((_, i) => i !== index));
-          setImagesToDelete([...imagesToDelete, imageId]);
+          setExistingImages(prev => prev.filter((_, i) => i !== index));
+          setImagesToDelete(prev => [...prev, imageId]);
         }
       }
     ]);
@@ -216,23 +217,27 @@ const PostScreen = ({
   const handleSubmit = async () => {
     if (!validateForm()) return;
     if (!user) { Alert.alert("Lỗi", "Vui lòng đăng nhập để đăng tin"); return; }
+    
     setLoading(true);
     try {
       const formatNumberInput = (value: string) => {
         if (!value) return 0;
-        // Thay thế dấu phẩy thành dấu chấm để hàm parseFloat hiểu được
         return parseFloat(value.replace(',', '.')); 
       };
+      
       const postData = {
         nguoi_dung_id: user.id,
         tinh_id: selectedProvince?.id,
         quan_huyen_id: selectedDistrict?.id,
-        tieu_de: tieuDe, mo_ta: moTa,
-        gia: formatNumberInput(gia), don_vi_gia: donViGia,
-        dien_tich: formatNumberInput(dienTich), dia_chi_chi_tiet: diaChiChiTiet,
+        tieu_de: tieuDe, 
+        mo_ta: moTa,
+        gia: formatNumberInput(gia), 
+        don_vi_gia: donViGia,
+        dien_tich: formatNumberInput(dienTich), 
+        dia_chi_chi_tiet: diaChiChiTiet,
         ...amenities,
         ...(editData?.id && { id: editData.id }),
-        images_to_delete: imagesToDelete, 
+        images_to_delete: imagesToDelete || [], 
       };
 
       let result;
@@ -346,15 +351,31 @@ const PostScreen = ({
           <Text style={styles.hintText}>{editData ? 'Thêm ảnh mới (tối đa 10). Ảnh đầu tiên sẽ là ảnh đại diện.' : 'Tối đa 10 ảnh. Ảnh đầu tiên sẽ là ảnh đại diện.'}</Text>
 
           {/* ✅ HIỂN THỊ ẢNH CŨ KHI EDIT */}
-          {editData && existingImages.length > 0 && (
+          {editData && existingImages && existingImages.length > 0 && (
             <View style={styles.existingImagesSection}>
               <Text style={styles.existingImagesTitle}>Ảnh hiện tại:</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 {existingImages.map((img, idx) => (
-                  <View key={img.id} style={styles.existingImageWrapper}>
-                    <Image source={{ uri: img.duong_dan_anh.startsWith('http') ? img.duong_dan_anh : `${API_ENDPOINTS.BASE_URL}${img.duong_dan_anh}` }} style={styles.existingImage} />
-                    {img.la_anh_dai_dien && <View style={styles.representativeBadge}><Text style={styles.representativeText}>Đại diện</Text></View>}
-                    <TouchableOpacity style={styles.removeExistingButton} onPress={() => removeExistingImage(img.id, idx)}>
+                  <View key={img.id || idx} style={styles.existingImageWrapper}>
+                    <Image 
+                      source={{ 
+                        uri: img.duong_dan_anh 
+                          ? (img.duong_dan_anh.startsWith('http') 
+                              ? img.duong_dan_anh 
+                              : `${API_ENDPOINTS.BASE_URL}${img.duong_dan_anh}`)
+                          : 'https://via.placeholder.com/80x60' 
+                      }} 
+                      style={styles.existingImage} 
+                    />
+                    {img.la_anh_dai_dien ? (
+                      <View style={styles.representativeBadge}>
+                        <Text style={styles.representativeText}>Đại diện</Text>
+                      </View>
+                    ) : null}
+                    <TouchableOpacity 
+                      style={styles.removeExistingButton} 
+                      onPress={() => removeExistingImage(img.id, idx)}
+                    >
                       <Ionicons name="close-circle" size={24} color="#f44336" />
                     </TouchableOpacity>
                   </View>
@@ -367,21 +388,45 @@ const PostScreen = ({
             {images.map((img, index) => (
               <View key={index} style={styles.imageWrapper}>
                 <Image source={{ uri: img.uri }} style={styles.previewImage} />
-                {index === 0 && <View style={styles.badgeRepresentative}><Ionicons name="star" size={12} color="#fff" /><Text style={styles.badgeText}>Đại diện</Text></View>}
+                {index === 0 ? (
+                  <View style={styles.badgeRepresentative}>
+                    <Ionicons name="star" size={12} color="#fff" />
+                    <Text style={styles.badgeText}>Đại diện</Text>
+                  </View>
+                ) : null}
                 <View style={styles.imageActions}>
-                  {index !== 0 && <TouchableOpacity style={styles.actionButton} onPress={() => setAsRepresentative(index)}><Ionicons name="star-outline" size={18} color="#fff" /></TouchableOpacity>}
-                  <TouchableOpacity style={styles.actionButton} onPress={() => removeImage(index)}><Ionicons name="trash-outline" size={18} color="#fff" /></TouchableOpacity>
+                  {index !== 0 ? (
+                    <TouchableOpacity 
+                      style={styles.actionButton} 
+                      onPress={() => setAsRepresentative(index)}
+                    >
+                      <Ionicons name="star-outline" size={18} color="#fff" />
+                    </TouchableOpacity>
+                  ) : null}
+                  <TouchableOpacity 
+                    style={styles.actionButton} 
+                    onPress={() => removeImage(index)}
+                  >
+                    <Ionicons name="trash-outline" size={18} color="#fff" />
+                  </TouchableOpacity>
                 </View>
-                <View style={styles.imageNumber}><Text style={styles.numberText}>{index + 1}</Text></View>
+                <View style={styles.imageNumber}>
+                  <Text style={styles.numberText}>{String(index + 1)}</Text>
+                </View>
               </View>
             ))}
+            
             {images.length < 10 && (
               <>
                 <TouchableOpacity style={styles.addButton} onPress={pickImages}>
-                  <Ionicons name="images-outline" size={32} color="#ff6600" /><Text style={styles.addButtonText}>Chọn ảnh</Text><Text style={styles.addSubText}>Từ thư viện</Text>
+                  <Ionicons name="images-outline" size={32} color="#ff6600" />
+                  <Text style={styles.addButtonText}>Chọn ảnh</Text>
+                  <Text style={styles.addSubText}>Từ thư viện</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.addButton} onPress={takePhoto}>
-                  <Ionicons name="camera-outline" size={32} color="#ff6600" /><Text style={styles.addButtonText}>Chụp ảnh</Text><Text style={styles.addSubText}>Từ camera</Text>
+                  <Ionicons name="camera-outline" size={32} color="#ff6600" />
+                  <Text style={styles.addButtonText}>Chụp ảnh</Text>
+                  <Text style={styles.addSubText}>Từ camera</Text>
                 </TouchableOpacity>
               </>
             )}

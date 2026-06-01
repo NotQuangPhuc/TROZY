@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { 
   View, Text, StyleSheet, FlatList, TouchableOpacity, SafeAreaView, ActivityIndicator, Alert, RefreshControl
 } from 'react-native';
@@ -15,11 +15,39 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [processing, setProcessing] = useState(false);
 
+  // 🎯 Helper: Lấy giá từ object (xử lý đa dạng field name từ API)
+  const getPackagePrice = (pkg: any): number => {
+    const price = pkg?.don_gia ?? pkg?.gia ?? pkg?.tong_tien ?? 0;
+    return typeof price === 'string' ? parseFloat(price) : Number(price);
+  };
+
+  // 🎯 Tính toán gói đang active của user (chưa hết hạn, trạng thái hoạt động)
+  const currentActivePackage = useMemo(() => {
+    if (!history || history.length === 0) return null;
+    
+    const now = new Date();
+    const active = history.find((item: any) => {
+      if (item.trang_thai !== 'hoat_dong') return false;
+      if (!item.ngay_ket_thuc) return false;
+      const endDate = new Date(item.ngay_ket_thuc);
+      return endDate >= now;
+    });
+    
+    return active || null;
+  }, [history]);
+
   useEffect(() => {
     fetchPackages();
   }, []);
 
-  // Fetch lịch sử mỗi khi chuyển sang tab History
+  // ✅ Fetch history ngay khi có user để hiển thị banner gói đang dùng
+  useEffect(() => {
+    if (user?.id) {
+      fetchHistory();
+    }
+  }, [user?.id]);
+
+  // ✅ Fetch history khi chuyển sang tab History nếu chưa có data
   useEffect(() => {
     if (activeTab === 'history' && history.length === 0) {
       fetchHistory();
@@ -30,7 +58,11 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
     try {
       const response = await fetch(API_ENDPOINTS.GOI_DICH_VU);
       const result = await response.json();
-      if (result.success) setPackages(result.data);
+      if (result.success) {
+        // Sắp xếp theo ID tăng dần để hiển thị đúng thứ tự
+        const sortedPackages = result.data.sort((a: any, b: any) => a.id - b.id);
+        setPackages(sortedPackages);
+      }
     } catch (error) {
       Alert.alert('Lỗi', 'Không thể tải danh sách gói dịch vụ.');
     } finally {
@@ -39,15 +71,17 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
   };
 
   const fetchHistory = async () => {
-    if (!user) return;
+    if (!user?.id) return;
+    if (loadingHistory) return;
+    
     try {
       setLoadingHistory(true);
-      // Tận dụng API GET ALL gói đã mua nhưng lọc theo user hiện tại
       const response = await fetch(`${API_ENDPOINTS.GOI_DA_MUA}?nguoi_dung_id=${user.id}`);
       const result = await response.json();
       
       if (result.success) {
-        setHistory(result.data || result.data?.data || []); 
+        const data = result.data || result.data?.data || [];
+        setHistory(data);
       }
     } catch (error) {
       console.error('Lỗi lấy lịch sử:', error);
@@ -65,19 +99,69 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
     return new Date(dateStr).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
   };
 
+  // 🎯 Kiểm tra xem gói có được phép mua không
+  const canPurchasePackage = (pkg: any) => {
+    if (!currentActivePackage) return { allowed: true, reason: 'new' as const };
+    
+    // Không cho mua lại chính gói đang active
+    if (currentActivePackage.goi_id === pkg.id) {
+      return { allowed: false, reason: 'same' as const, message: 'Bạn đang sử dụng gói này' };
+    }
+    
+    // Lấy giá an toàn từ cả 2 object
+    const currentPrice = getPackagePrice(currentActivePackage);
+    const newPrice = getPackagePrice(pkg);
+    
+    // Chặn mua gói rẻ hơn hoặc BẰNG gói hiện tại
+    if (newPrice <= currentPrice || isNaN(newPrice) || isNaN(currentPrice)) {
+      return { 
+        allowed: false, 
+        reason: 'downgrade' as const, 
+        message: `Không thể mua gói "${pkg.ten_goi}" (${formatPrice(newPrice)}) vì thấp hơn hoặc bằng gói "${currentActivePackage.ten_goi}" (${formatPrice(currentPrice)}) đang active` 
+      };
+    }
+    
+    // Cho phép nâng cấp
+    const priceDiff = newPrice - currentPrice;
+    return { allowed: true, reason: 'upgrade' as const, priceDiff };
+  };
+
   const handleBuy = (pkg: any) => {
     if (!user) {
       Alert.alert("Yêu cầu đăng nhập", "Bạn cần đăng nhập để mua gói dịch vụ!");
       return;
     }
 
+    const purchaseCheck = canPurchasePackage(pkg);
+    
+    if (!purchaseCheck.allowed) {
+      if (purchaseCheck.reason === 'same') {
+        Alert.alert("Thông báo", purchaseCheck.message);
+      } else if (purchaseCheck.reason === 'downgrade') {
+        Alert.alert("Không thể thực hiện", purchaseCheck.message);
+      }
+      return;
+    }
+
+    // Tính toán thông tin thanh toán
+    const isUpgrade = purchaseCheck.reason === 'upgrade';
+    
+    if (isUpgrade && purchaseCheck.priceDiff === undefined) {
+      Alert.alert("Lỗi", "Không thể tính toán số tiền nâng cấp!");
+      return;
+    }
+    
+    const displayPrice = isUpgrade 
+      ? `Nâng cấp: ${formatPrice(purchaseCheck.priceDiff!)} (chênh lệch)` 
+      : `Thanh toán: ${formatPrice(pkg.gia)}`;
+
     Alert.alert(
-      "Xác nhận thanh toán", 
-      `Gói: ${pkg.ten_goi}\nGiá: ${formatPrice(pkg.gia)}\n\nTiến hành thanh toán ngay?`,
+      isUpgrade ? "Xác nhận nâng cấp" : "Xác nhận thanh toán", 
+      `Gói: ${pkg.ten_goi}\n${displayPrice}\n\nTiến hành thanh toán ngay?`,
       [
         { text: "Hủy", style: "cancel" },
         { 
-          text: "Thanh toán (Momo)", 
+          text: isUpgrade ? "Nâng cấp ngay" : "Thanh toán (Momo)", 
           onPress: async () => {
             setProcessing(true);
             try {
@@ -88,7 +172,12 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
                 body: JSON.stringify({
                   nguoi_dung_id: user.id, 
                   goi_id: pkg.id,
-                  phuong_thuc_thanh_toan: 'momo'
+                  phuong_thuc_thanh_toan: 'momo',
+                  ...(isUpgrade && {
+                    goi_cu_id: currentActivePackage?.goi_id,
+                    tinh_nang_dac_biet: 'nang_cap',
+                    so_tien_chenh_lech: purchaseCheck.priceDiff
+                  })
                 })
               });
               const createData = await createRes.json();
@@ -107,17 +196,22 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   ma_giao_dich: `MOMO_${Math.floor(Math.random() * 1000000)}`, 
-                  so_ngay: pkg.so_ngay_su_dung
+                  so_ngay: pkg.so_ngay_su_dung,
+                  ...(isUpgrade && { is_upgrade: true, previous_package_id: currentActivePackage?.goi_id })
                 })
               });
               const confirmData = await confirmRes.json();
 
               if (confirmData.success) {
-                Alert.alert("Tuyệt vời!", "Tài khoản của bạn đã được nâng cấp thành Chủ Nhà.");
-                onUserUpdate({ ...user, vai_tro: 'chu_nha' });
+                Alert.alert(
+                  isUpgrade ? "Nâng cấp thành công!" : "Tuyệt vời!", 
+                  isUpgrade 
+                    ? `Tài khoản đã được nâng cấp lên ${pkg.ten_goi}. Quyền lợi được cộng dồn!`
+                    : "Tài khoản của bạn đã được nâng cấp thành Chủ Nhà."
+                );
                 
-                // Refresh lại lịch sử nếu user qua tab lịch sử xem
-                setHistory([]); 
+                onUserUpdate({ ...user, vai_tro: 'chu_nha' });
+                setHistory([]);
                 onGoBack();
               } else {
                 Alert.alert("Thanh toán thất bại", confirmData.message);
@@ -136,22 +230,47 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
 
   const getStatusBadge = (status: string) => {
     switch (status) {
-      case 'hoat_dong': return <View style={[styles.badge, { backgroundColor: '#d1fae5' }]}><Text style={[styles.badgeText, { color: '#27ae60' }]}>Hoạt động</Text></View>;
-      case 'het_han': return <View style={[styles.badge, { backgroundColor: '#f3f4f6' }]}><Text style={[styles.badgeText, { color: '#6b7280' }]}>Hết hạn</Text></View>;
-      case 'cho_thanh_toan': return <View style={[styles.badge, { backgroundColor: '#fef3c7' }]}><Text style={[styles.badgeText, { color: '#f39c12' }]}>Chờ TT</Text></View>;
-      case 'huy': return <View style={[styles.badge, { backgroundColor: '#fee2e2' }]}><Text style={[styles.badgeText, { color: '#e74c3c' }]}>Đã hủy</Text></View>;
-      default: return null;
+      case 'hoat_dong': 
+        return <View style={[styles.badge, { backgroundColor: '#d1fae5' }]}><Text style={[styles.badgeText, { color: '#27ae60' }]}>Hoạt động</Text></View>;
+      case 'het_han': 
+        return <View style={[styles.badge, { backgroundColor: '#f3f4f6' }]}><Text style={[styles.badgeText, { color: '#6b7280' }]}>Hết hạn</Text></View>;
+      case 'cho_thanh_toan': 
+        return <View style={[styles.badge, { backgroundColor: '#fef3c7' }]}><Text style={[styles.badgeText, { color: '#f39c12' }]}>Chờ TT</Text></View>;
+      case 'huy': 
+        return <View style={[styles.badge, { backgroundColor: '#fee2e2' }]}><Text style={[styles.badgeText, { color: '#e74c3c' }]}>Đã hủy</Text></View>;
+      default: 
+        return null;
     }
   };
 
   const renderPackageCard = ({ item }: { item: any }) => {
     const isVIP = item.la_tin_noi_bat === 1 || item.la_tin_noi_bat === true;
+    const purchaseCheck = canPurchasePackage(item);
+    const isDisabled = !purchaseCheck.allowed;
+    const isUpgrade = purchaseCheck.reason === 'upgrade';
 
     return (
-      <View style={[styles.card, isVIP && styles.cardVIP]}>
-        {isVIP && (
+      <View style={[
+        styles.card, 
+        isVIP && styles.cardVIP,
+        isDisabled && styles.cardDisabled
+      ]}>
+        {isVIP && !isDisabled && (
           <View style={styles.badgeVIP}>
             <Text style={styles.badgeTextVIP}>Khuyên dùng</Text>
+          </View>
+        )}
+        
+        {/* Badge trạng thái gói */}
+        {currentActivePackage && (
+          <View style={styles.currentBadge}>
+            {currentActivePackage.goi_id === item.id ? (
+              <Text style={styles.currentBadgeText}>Đang dùng</Text>
+            ) : isUpgrade ? (
+              <Text style={styles.upgradeBadgeText}>↑ Nâng cấp</Text>
+            ) : purchaseCheck.reason === 'downgrade' && (
+              <Text style={styles.blockedBadgeText}>✕ Không khả dụng</Text>
+            )}
           </View>
         )}
         
@@ -159,6 +278,14 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
           <Text style={[styles.packageName, isVIP && { color: '#e67e22' }]}>{item.ten_goi}</Text>
           <Text style={styles.packagePrice}>{formatPrice(item.gia)}</Text>
           <Text style={styles.packageDuration}>Sử dụng trong {item.so_ngay_su_dung} ngày</Text>
+          
+          {/* Hiển thị giá chênh lệch khi nâng cấp */}
+          {isUpgrade && (
+            <View style={styles.upgradePriceBox}>
+              <Text style={styles.upgradePriceLabel}>Chỉ cần thanh toán thêm:</Text>
+              <Text style={styles.upgradePriceValue}>{formatPrice(purchaseCheck.priceDiff)}</Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.cardBody}>
@@ -174,12 +301,30 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
         </View>
 
         <TouchableOpacity 
-          style={[styles.buyBtn, isVIP && styles.buyBtnVIP, processing && { opacity: 0.7 }]} 
-          onPress={() => handleBuy(item)}
-          disabled={processing}
+          style={[
+            styles.buyBtn, 
+            isVIP && styles.buyBtnVIP, 
+            isDisabled && styles.buyBtnDisabled,
+            processing && { opacity: 0.7 }
+          ]} 
+          onPress={() => !isDisabled && handleBuy(item)}
+          disabled={isDisabled || processing}
         >
-          {processing ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.buyBtnText}>Mua ngay</Text>}
+          {processing ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : isDisabled ? (
+            <Text style={styles.buyBtnTextDisabled}>
+              {purchaseCheck.reason === 'same' ? 'Đang sử dụng' : 'Không khả dụng'}
+            </Text>
+          ) : (
+            <Text style={styles.buyBtnText}>{isUpgrade ? 'Nâng cấp ngay' : 'Mua ngay'}</Text>
+          )}
         </TouchableOpacity>
+        
+        {/* Message giải thích khi bị chặn */}
+        {isDisabled && purchaseCheck.reason === 'downgrade' && (
+          <Text style={styles.blockedMessage}>{purchaseCheck.message}</Text>
+        )}
       </View>
     );
   };
@@ -206,7 +351,6 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
             <Text style={styles.historyValue}>{formatDate(item.ngay_mua)}</Text>
           </View>
           
-          {/* Chỉ hiển thị ngày bắt đầu / kết thúc nếu gói đã thanh toán và hoạt động */}
           {item.ngay_bat_dau && (
             <View style={styles.historyDateBox}>
               <View style={styles.dateCol}>
@@ -235,6 +379,17 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
         <View style={{ width: 40 }} />
       </View>
 
+      {/* Hiển thị gói hiện tại đang active */}
+      {currentActivePackage && activeTab === 'buy' && (
+        <View style={styles.currentPackageBanner}>
+          <Ionicons name="star" size={16} color="#f39c12" />
+          <Text style={styles.currentPackageText}>
+            Bạn đang dùng: <Text style={styles.currentPackageName}>{currentActivePackage.ten_goi}</Text> 
+            {' '}(đến {formatDate(currentActivePackage.ngay_ket_thuc)})
+          </Text>
+        </View>
+      )}
+
       {/* Tabs */}
       <View style={styles.tabContainer}>
         <TouchableOpacity 
@@ -258,10 +413,11 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
         ) : (
           <FlatList
             data={packages}
-            keyExtractor={(item) => item.id.toString()}
+            keyExtractor={(item) => `pkg_${item.id}`}
             renderItem={renderPackageCard}
             contentContainerStyle={styles.listContainer}
             showsVerticalScrollIndicator={false}
+            extraData={currentActivePackage}
             ListEmptyComponent={<Text style={styles.emptyText}>Hiện tại chưa có gói dịch vụ nào.</Text>}
           />
         )
@@ -271,7 +427,7 @@ const BuyPackageScreen = ({ user, onUserUpdate, onGoBack }: any) => {
         ) : (
           <FlatList
             data={history}
-            keyExtractor={(item) => item.id.toString()}
+            keyExtractor={(item) => `hist_${item.id}`}
             renderItem={renderHistoryCard}
             contentContainerStyle={styles.listContainer}
             showsVerticalScrollIndicator={false}
@@ -301,6 +457,19 @@ const styles = StyleSheet.create({
   listContainer: { padding: 15, paddingBottom: 40 },
   emptyText: { textAlign: 'center', color: '#999', marginTop: 15 },
   
+  // Banner gói hiện tại
+  currentPackageBanner: { 
+    flexDirection: 'row', 
+    alignItems: 'center', 
+    backgroundColor: '#fff3cd', 
+    paddingHorizontal: 15, 
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#ffeaa7'
+  },
+  currentPackageText: { fontSize: 13, color: '#856404', marginLeft: 5, flex: 1 },
+  currentPackageName: { fontWeight: 'bold', color: '#856404' },
+  
   // Tabs
   tabContainer: { flexDirection: 'row', backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#eee' },
   tabButton: { flex: 1, paddingVertical: 14, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
@@ -311,19 +480,63 @@ const styles = StyleSheet.create({
   // Gói dịch vụ Cards
   card: { backgroundColor: '#fff', borderRadius: 12, padding: 20, marginBottom: 20, borderWidth: 1, borderColor: '#eee', position: 'relative', elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3 },
   cardVIP: { borderColor: '#fde3cd', backgroundColor: '#fffcf5' },
+  cardDisabled: { opacity: 0.6, backgroundColor: '#f8f9fa' },
+  
   badgeVIP: { position: 'absolute', top: -10, right: 15, backgroundColor: '#e67e22', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
   badgeTextVIP: { color: '#fff', fontSize: 10, fontWeight: 'bold', textTransform: 'uppercase' },
-  cardHeader: { borderBottomWidth: 1, borderBottomColor: '#eee', paddingBottom: 15, marginBottom: 15, alignItems: 'center' },
+  
+  // Badge trạng thái gói
+  currentBadge: { 
+    position: 'absolute', 
+    top: 15, 
+    left: 15, 
+    paddingHorizontal: 8, 
+    paddingVertical: 3, 
+    borderRadius: 4,
+    backgroundColor: '#e8f4fd'
+  },
+  currentBadgeText: { fontSize: 10, color: '#2980b9', fontWeight: '600' },
+  upgradeBadgeText: { fontSize: 10, color: '#27ae60', fontWeight: '600' },
+  blockedBadgeText: { fontSize: 10, color: '#e74c3c', fontWeight: '600' },
+  
+  cardHeader: { borderBottomWidth: 1, borderBottomColor: '#eee', paddingBottom: 15, marginBottom: 15, alignItems: 'center', marginTop: 15 },
   packageName: { fontSize: 18, fontWeight: 'bold', color: '#333', marginBottom: 5 },
   packagePrice: { fontSize: 26, fontWeight: '900', color: '#e03c31', marginBottom: 5 },
   packageDuration: { fontSize: 13, color: '#666' },
+  
+  // Box giá nâng cấp
+  upgradePriceBox: { 
+    backgroundColor: '#d4edda', 
+    paddingHorizontal: 12, 
+    paddingVertical: 8, 
+    borderRadius: 6, 
+    marginTop: 10,
+    alignItems: 'center'
+  },
+  upgradePriceLabel: { fontSize: 12, color: '#155724' },
+  upgradePriceValue: { fontSize: 16, fontWeight: 'bold', color: '#27ae60' },
+  
   cardBody: { marginBottom: 20 },
   packageDesc: { fontSize: 14, color: '#555', fontStyle: 'italic', marginBottom: 15, textAlign: 'center' },
   featureItem: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
   featureText: { fontSize: 14, color: '#333', marginLeft: 10, flex: 1 },
+  
+  // Buttons
   buyBtn: { backgroundColor: '#0056b3', paddingVertical: 14, borderRadius: 8, alignItems: 'center' },
   buyBtnVIP: { backgroundColor: '#e67e22' },
+  buyBtnDisabled: { backgroundColor: '#ccc' },
   buyBtnText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  buyBtnTextDisabled: { color: '#666', fontSize: 14, fontWeight: '500' },
+  
+  // Message chặn
+  blockedMessage: { 
+    fontSize: 12, 
+    color: '#e74c3c', 
+    textAlign: 'center', 
+    marginTop: 10, 
+    fontStyle: 'italic',
+    paddingHorizontal: 10
+  },
 
   // Lịch sử Cards
   historyCard: { backgroundColor: '#fff', borderRadius: 10, padding: 15, marginBottom: 15, borderWidth: 1, borderColor: '#eee' },

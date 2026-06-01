@@ -38,7 +38,18 @@ const TinDang = function(data) {
 TinDang.getAll = (filters, page, limit, callback) => {
   let sql = `
     SELECT t.*, tt.ten as ten_tinh, qh.ten as ten_quan, 
-           nd.ho_ten, nd.so_dien_thoai, nd.anh_dai_dien
+           nd.ho_ten, nd.so_dien_thoai, nd.anh_dai_dien,
+           COALESCE((
+               SELECT gdv.id 
+               FROM goi_da_mua gdm
+               JOIN goi_dich_vu gdv ON gdm.goi_id = gdv.id
+               WHERE gdm.nguoi_dung_id = t.nguoi_dung_id
+                 AND gdm.trang_thai = 'hoat_dong'
+                 AND gdm.ngay_ket_thuc >= NOW()
+                 AND gdv.hien_thi = TRUE
+               ORDER BY gdv.gia DESC 
+               LIMIT 1
+           ), 0) as goi_id
     FROM tin_dang t
     LEFT JOIN tinh_thanh tt ON t.tinh_id = tt.id
     LEFT JOIN quan_huyen qh ON t.quan_huyen_id = qh.id
@@ -47,55 +58,25 @@ TinDang.getAll = (filters, page, limit, callback) => {
   `;
   const params = [];
 
-  // Lọc trạng thái (mặc định chỉ hiện tin đã duyệt)
   if (filters.trang_thai) {
     sql += " AND t.trang_thai = ?";
     params.push(filters.trang_thai);
   } else {
     sql += " AND t.trang_thai = 'da_duyet'";
   }
-
-  // Lọc theo khu vực
-  if (filters.tinh_id) {
-    sql += " AND t.tinh_id = ?";
-    params.push(filters.tinh_id);
-  }
-  if (filters.quan_huyen_id) {
-    sql += " AND t.quan_huyen_id = ?";
-    params.push(filters.quan_huyen_id);
-  }
-
-  // Lọc theo giá
-  if (filters.min_gia) {
-    sql += " AND t.gia >= ?";
-    params.push(filters.min_gia);
-  }
-  if (filters.max_gia) {
-    sql += " AND t.gia <= ?";
-    params.push(filters.max_gia);
-  }
-
-  // Lọc theo diện tích
-  if (filters.min_dt) {
-    sql += " AND t.dien_tich >= ?";
-    params.push(filters.min_dt);
-  }
-  if (filters.max_dt) {
-    sql += " AND t.dien_tich <= ?";
-    params.push(filters.max_dt);
-  }
-
-  // Tìm kiếm từ khóa
+  if (filters.tinh_id) { sql += " AND t.tinh_id = ?"; params.push(filters.tinh_id); }
+  if (filters.quan_huyen_id) { sql += " AND t.quan_huyen_id = ?"; params.push(filters.quan_huyen_id); }
+  if (filters.min_gia) { sql += " AND t.gia >= ?"; params.push(filters.min_gia); }
+  if (filters.max_gia) { sql += " AND t.gia <= ?"; params.push(filters.max_gia); }
+  if (filters.min_dt) { sql += " AND t.dien_tich >= ?"; params.push(filters.min_dt); }
+  if (filters.max_dt) { sql += " AND t.dien_tich <= ?"; params.push(filters.max_dt); }
   if (filters.keyword) {
     sql += " AND (t.tieu_de LIKE ? OR t.mo_ta LIKE ? OR t.dia_chi_chi_tiet LIKE ?)";
     const kw = `%${filters.keyword}%`;
     params.push(kw, kw, kw);
   }
 
-  // Sắp xếp: Tin nổi bật lên trước, sau đó theo ngày đăng mới nhất
   sql += " ORDER BY t.la_tin_noi_bat DESC, t.ngay_dang DESC";
-  
-  // Phân trang
   const offset = (page - 1) * limit;
   sql += " LIMIT ? OFFSET ?";
   params.push(limit, offset);
@@ -135,12 +116,23 @@ TinDang.count = (filters, callback) => {
   });
 };
 
-// Lấy tin theo ID
+// Lấy tin theo ID (Đã thêm goi_id)
 TinDang.getById = (id, callback) => {
   const sql = `
     SELECT t.*, tt.ten as ten_tinh, qh.ten as ten_quan, 
            nd.ho_ten, nd.so_dien_thoai, nd.email, 
-           nd.anh_dai_dien as avatar_nguoi_dung
+           nd.anh_dai_dien as avatar_nguoi_dung,
+           COALESCE((
+               SELECT gdv.id 
+               FROM goi_da_mua gdm
+               JOIN goi_dich_vu gdv ON gdm.goi_id = gdv.id
+               WHERE gdm.nguoi_dung_id = t.nguoi_dung_id
+                 AND gdm.trang_thai = 'hoat_dong'
+                 AND gdm.ngay_ket_thuc >= NOW()
+                 AND gdv.hien_thi = TRUE
+               ORDER BY gdv.gia DESC 
+               LIMIT 1
+           ), 0) as goi_id
     FROM tin_dang t
     LEFT JOIN tinh_thanh tt ON t.tinh_id = tt.id
     LEFT JOIN quan_huyen qh ON t.quan_huyen_id = qh.id
@@ -153,7 +145,7 @@ TinDang.getById = (id, callback) => {
   });
 };
 
-// Lấy tin của người dùng cụ thể (Cho phần "Quản lý tin của tôi")
+// Lấy tin của người dùng cụ thể (Đã thêm goi_id)
 TinDang.getByUser = (userId, page, limit, callback) => {
   const sql = `
     SELECT 
@@ -161,12 +153,29 @@ TinDang.getByUser = (userId, page, limit, callback) => {
       tt.ten as ten_tinh, 
       qh.ten as ten_quan,
       (SELECT duong_dan_anh FROM anh_tin_dang WHERE tin_dang_id = t.id AND la_anh_dai_dien = 1 LIMIT 1) as anh_dai_dien,
-      (SELECT COUNT(*) FROM anh_tin_dang WHERE tin_dang_id = t.id) as so_luong_anh
+      (SELECT COUNT(*) FROM anh_tin_dang WHERE tin_dang_id = t.id) as so_luong_anh,
+      
+      -- ✅ THÊM: Lượt lưu (đếm từ bảng tin_da_luu)
+      (SELECT COUNT(*) FROM tin_da_luu tdl WHERE tdl.tin_dang_id = t.id) as luot_luu,
+      
+      -- ✅ THÊM: Lượt liên hệ (lấy từ cột luot_lien_he)
+      COALESCE(t.luot_lien_he, 0) as luot_lien_he,
+      
+      COALESCE((
+          SELECT gdv.id 
+          FROM goi_da_mua gdm
+          JOIN goi_dich_vu gdv ON gdm.goi_id = gdv.id
+          WHERE gdm.nguoi_dung_id = t.nguoi_dung_id
+            AND gdm.trang_thai = 'hoat_dong'
+            AND gdm.ngay_ket_thuc >= NOW()
+            AND gdv.hien_thi = TRUE
+          ORDER BY gdv.gia DESC 
+          LIMIT 1
+      ), 0) as goi_id
     FROM tin_dang t
     LEFT JOIN tinh_thanh tt ON t.tinh_id = tt.id
     LEFT JOIN quan_huyen qh ON t.quan_huyen_id = qh.id
     WHERE t.nguoi_dung_id = ?
-    -- ✅ KHÔNG LỌC trang_thai: hiển thị tất cả trạng thái để user biết
     ORDER BY t.ngay_dang DESC
     LIMIT ? OFFSET ?
   `;
@@ -215,12 +224,10 @@ TinDang.update = (data, id, callback) => {
 TinDang.delete = (id, callback) => {
   const db = require('../common/db');
   
-  // Xóa ảnh liên quan trước
   const deleteImagesSql = 'DELETE FROM anh_tin_dang WHERE tin_dang_id = ?';
   db.query(deleteImagesSql, [id], (errImg) => {
     if (errImg) console.error('Lỗi xóa ảnh:', errImg);
     
-    // Xóa tin chính
     const deleteTinSql = 'DELETE FROM tin_dang WHERE id = ?';
     db.query(deleteTinSql, [id], (err, result) => {
       if (err) return callback(err, null);
@@ -239,6 +246,7 @@ TinDang.incrementView = (id, callback) => {
   });
 };
 
+// Lấy tin cho trang chủ (Đã thêm goi_id)
 TinDang.getForHome = (limit = 20, callback) => {
   const sql = `
     SELECT 
@@ -249,7 +257,18 @@ TinDang.getForHome = (limit = 20, callback) => {
         nd.so_dien_thoai, 
         nd.email, 
         nd.anh_dai_dien as avatar_nguoi_dung,
-        (SELECT duong_dan_anh FROM anh_tin_dang WHERE tin_dang_id = t.id AND la_anh_dai_dien = 1 LIMIT 1) as anh_dai_dien
+        (SELECT duong_dan_anh FROM anh_tin_dang WHERE tin_dang_id = t.id AND la_anh_dai_dien = 1 LIMIT 1) as anh_dai_dien,
+        COALESCE((
+            SELECT gdv.id 
+            FROM goi_da_mua gdm
+            JOIN goi_dich_vu gdv ON gdm.goi_id = gdv.id
+            WHERE gdm.nguoi_dung_id = t.nguoi_dung_id
+              AND gdm.trang_thai = 'hoat_dong'
+              AND gdm.ngay_ket_thuc >= NOW()
+              AND gdv.hien_thi = TRUE
+            ORDER BY gdv.gia DESC 
+            LIMIT 1
+        ), 0) as goi_id
     FROM tin_dang t
     LEFT JOIN tinh_thanh tt ON t.tinh_id = tt.id
     LEFT JOIN quan_huyen qh ON t.quan_huyen_id = qh.id
@@ -265,6 +284,7 @@ TinDang.getForHome = (limit = 20, callback) => {
   });
 };
 
+// ✅ HÀM CHÍNH: Lấy danh sách tin đã duyệt (có phân cấp VIP theo gói dịch vụ)
 TinDang.getApprovedListings = (filters = {}, page = 1, limit = 20, callback) => {
   let sql = `
     SELECT 
@@ -274,7 +294,26 @@ TinDang.getApprovedListings = (filters = {}, page = 1, limit = 20, callback) => 
         nd.ho_ten, 
         nd.so_dien_thoai, 
         nd.anh_dai_dien as avatar_nguoi_dung,
-        (SELECT duong_dan_anh FROM anh_tin_dang WHERE tin_dang_id = t.id AND la_anh_dai_dien = 1 LIMIT 1) as anh_dai_dien
+        
+        -- ✅ Ảnh đại diện
+        (SELECT duong_dan_anh FROM anh_tin_dang WHERE tin_dang_id = t.id AND la_anh_dai_dien = 1 LIMIT 1) as anh_dai_dien,
+        
+        -- ✅ LƯỢT LƯU: Đếm từ bảng tin_da_luu theo tin_dang_id
+        (SELECT COUNT(*) FROM tin_da_luu tdl WHERE tdl.tin_dang_id = t.id) as luot_luu,
+        
+        -- ✅ goi_id cho phân cấp VIP
+        COALESCE((
+            SELECT gdv.id 
+            FROM goi_da_mua gdm
+            JOIN goi_dich_vu gdv ON gdm.goi_id = gdv.id
+            WHERE gdm.nguoi_dung_id = t.nguoi_dung_id
+              AND gdm.trang_thai = 'hoat_dong'
+              AND gdm.ngay_ket_thuc >= NOW()
+              AND gdv.hien_thi = TRUE
+            ORDER BY gdv.gia DESC 
+            LIMIT 1
+        ), 0) as goi_id
+        
     FROM tin_dang t
     LEFT JOIN tinh_thanh tt ON t.tinh_id = tt.id
     LEFT JOIN quan_huyen qh ON t.quan_huyen_id = qh.id
@@ -283,85 +322,36 @@ TinDang.getApprovedListings = (filters = {}, page = 1, limit = 20, callback) => 
   `;
   const params = [];
 
-  // Filter theo khu vực
-  if (filters.tinh_id) {
-    sql += " AND t.tinh_id = ?";
-    params.push(filters.tinh_id);
-  }
-  if (filters.quan_huyen_id) {
-    sql += " AND t.quan_huyen_id = ?";
-    params.push(filters.quan_huyen_id);
-  }
-
-  // Filter theo giá
-  if (filters.min_gia) {
-    sql += " AND t.gia >= ?";
-    params.push(filters.min_gia);
-  }
-  if (filters.max_gia) {
-    sql += " AND t.gia <= ?";
-    params.push(filters.max_gia);
-  }
-
-  // Filter theo diện tích
-  if (filters.min_dt) {
-    sql += " AND t.dien_tich >= ?";
-    params.push(filters.min_dt);
-  }
-  if (filters.max_dt) {
-    sql += " AND t.dien_tich <= ?";
-    params.push(filters.max_dt);
-  }
-
-  // Tìm kiếm theo keyword
+  // --- FILTERS ---
+  if (filters.tinh_id) { sql += " AND t.tinh_id = ?"; params.push(filters.tinh_id); }
+  if (filters.quan_huyen_id) { sql += " AND t.quan_huyen_id = ?"; params.push(filters.quan_huyen_id); }
+  if (filters.min_gia) { sql += " AND t.gia >= ?"; params.push(filters.min_gia); }
+  if (filters.max_gia) { sql += " AND t.gia <= ?"; params.push(filters.max_gia); }
+  if (filters.min_dt) { sql += " AND t.dien_tich >= ?"; params.push(filters.min_dt); }
+  if (filters.max_dt) { sql += " AND t.dien_tich <= ?"; params.push(filters.max_dt); }
   if (filters.keyword) {
     sql += " AND (t.tieu_de LIKE ? OR t.mo_ta LIKE ? OR t.dia_chi_chi_tiet LIKE ?)";
     const kw = `%${filters.keyword}%`;
     params.push(kw, kw, kw);
   }
+  if (filters.da_noi_that === 'true') { sql += " AND t.da_noi_that = 1"; }
+  if (filters.co_may_lanh === 'true') { sql += " AND t.co_may_lanh = 1"; }
+  if (filters.co_may_giat === 'true') { sql += " AND t.co_may_giat = 1"; }
+  if (filters.co_tu_lanh === 'true') { sql += " AND t.co_tu_lanh = 1"; }
+  if (filters.co_thang_may === 'true') { sql += " AND t.co_thang_may = 1"; }
+  if (filters.co_wifi === 'true') { sql += " AND t.co_wifi = 1"; }
+  if (filters.co_cho_de_xe === 'true') { sql += " AND t.co_cho_de_xe = 1"; }
+  if (filters.co_may_nong_lanh === 'true') { sql += " AND t.co_may_nong_lanh = 1"; }
+  if (filters.co_giuong === 'true') { sql += " AND t.co_giuong = 1"; }
+  if (filters.co_tu_quan_ao === 'true') { sql += " AND t.co_tu_quan_ao = 1"; }
+  if (filters.co_ban_ghe === 'true') { sql += " AND t.co_ban_ghe = 1"; }
+  if (filters.co_ban_cong === 'true') { sql += " AND t.co_ban_cong = 1"; }
 
-  // Filter theo tiện ích
-  if (filters.da_noi_that === 'true') {
-    sql += " AND t.da_noi_that = 1";
-  }
-  if (filters.co_may_lanh === 'true') {
-    sql += " AND t.co_may_lanh = 1";
-  }
-  if (filters.co_may_giat === 'true') {
-    sql += " AND t.co_may_giat = 1";
-  }
-  if (filters.co_tu_lanh === 'true') {
-    sql += " AND t.co_tu_lanh = 1";
-  }
-  if (filters.co_thang_may === 'true') {
-    sql += " AND t.co_thang_may = 1";
-  }
-  if (filters.co_wifi === 'true') {
-    sql += " AND t.co_wifi = 1";
-  }
-  if (filters.co_cho_de_xe === 'true') {
-    sql += " AND t.co_cho_de_xe = 1";
-  }
-  if (filters.co_may_nong_lanh === 'true') {
-    sql += " AND t.co_may_nong_lanh = 1";
-  }
-  if (filters.co_giuong === 'true') {
-    sql += " AND t.co_giuong = 1";
-  }
-  if (filters.co_tu_quan_ao === 'true') {
-    sql += " AND t.co_tu_quan_ao = 1";
-  }
-  if (filters.co_ban_ghe === 'true') {
-    sql += " AND t.co_ban_ghe = 1";
-  }
-  if (filters.co_ban_cong === 'true') {
-    sql += " AND t.co_ban_cong = 1";
-  }
-
-  // Sorting: nổi bật trước, sau đó theo ngày đăng mới
-  sql += " ORDER BY t.la_tin_noi_bat DESC, t.ngay_dang DESC";
+  // --- ✅ SORTING: Phân cấp VIP tuyệt đối ---
+  // goi_id DESC: 5 > 4 > 3 > 2 > 1 > 0 (thường)
+  // ngay_dang DESC: Trong cùng cấp VIP, tin mới lên trước
+  sql += " ORDER BY goi_id DESC, t.ngay_dang DESC";
   
-  // Pagination
   const offset = (page - 1) * limit;
   sql += " LIMIT ? OFFSET ?";
   params.push(limit, offset);
@@ -379,77 +369,41 @@ TinDang.countApproved = (filters = {}, callback) => {
   let sql = `SELECT COUNT(*) as total FROM tin_dang WHERE trang_thai = 'da_duyet'`;
   const params = [];
 
-  if (filters.tinh_id) {
-    sql += " AND tinh_id = ?";
-    params.push(filters.tinh_id);
-  }
-  if (filters.quan_huyen_id) {
-    sql += " AND quan_huyen_id = ?";
-    params.push(filters.quan_huyen_id);
-  }
-  if (filters.min_gia) {
-    sql += " AND gia >= ?";
-    params.push(filters.min_gia);
-  }
-  if (filters.max_gia) {
-    sql += " AND gia <= ?";
-    params.push(filters.max_gia);
-  }
-  if (filters.min_dt) {
-    sql += " AND dien_tich >= ?";
-    params.push(filters.min_dt);
-  }
-  if (filters.max_dt) {
-    sql += " AND dien_tich <= ?";
-    params.push(filters.max_dt);
-  }
+  if (filters.tinh_id) { sql += " AND tinh_id = ?"; params.push(filters.tinh_id); }
+  if (filters.quan_huyen_id) { sql += " AND quan_huyen_id = ?"; params.push(filters.quan_huyen_id); }
+  if (filters.min_gia) { sql += " AND gia >= ?"; params.push(filters.min_gia); }
+  if (filters.max_gia) { sql += " AND gia <= ?"; params.push(filters.max_gia); }
+  if (filters.min_dt) { sql += " AND dien_tich >= ?"; params.push(filters.min_dt); }
+  if (filters.max_dt) { sql += " AND dien_tich <= ?"; params.push(filters.max_dt); }
   if (filters.keyword) {
     const kw = `%${filters.keyword}%`;
     sql += " AND (tieu_de LIKE ? OR mo_ta LIKE ? OR dia_chi_chi_tiet LIKE ?)";
     params.push(kw, kw, kw);
   }
-
-  // Filter theo tiện ích
-  if (filters.da_noi_that === 'true') {
-    sql += " AND da_noi_that = 1";
-  }
-  if (filters.co_may_lanh === 'true') {
-    sql += " AND co_may_lanh = 1";
-  }
-  if (filters.co_may_giat === 'true') {
-    sql += " AND co_may_giat = 1";
-  }
-  if (filters.co_tu_lanh === 'true') {
-    sql += " AND co_tu_lanh = 1";
-  }
-  if (filters.co_thang_may === 'true') {
-    sql += " AND co_thang_may = 1";
-  }
-  if (filters.co_wifi === 'true') {
-    sql += " AND co_wifi = 1";
-  }
-  if (filters.co_cho_de_xe === 'true') {
-    sql += " AND co_cho_de_xe = 1";
-  }
-  if (filters.co_may_nong_lanh === 'true') {
-    sql += " AND co_may_nong_lanh = 1";
-  }
-  if (filters.co_giuong === 'true') {
-    sql += " AND co_giuong = 1";
-  }
-  if (filters.co_tu_quan_ao === 'true') {
-    sql += " AND co_tu_quan_ao = 1";
-  }
-  if (filters.co_ban_ghe === 'true') {
-    sql += " AND co_ban_ghe = 1";
-  }
-  if (filters.co_ban_cong === 'true') {
-    sql += " AND co_ban_cong = 1";
-  }
+  if (filters.da_noi_that === 'true') { sql += " AND da_noi_that = 1"; }
+  if (filters.co_may_lanh === 'true') { sql += " AND co_may_lanh = 1"; }
+  if (filters.co_may_giat === 'true') { sql += " AND co_may_giat = 1"; }
+  if (filters.co_tu_lanh === 'true') { sql += " AND co_tu_lanh = 1"; }
+  if (filters.co_thang_may === 'true') { sql += " AND co_thang_may = 1"; }
+  if (filters.co_wifi === 'true') { sql += " AND co_wifi = 1"; }
+  if (filters.co_cho_de_xe === 'true') { sql += " AND co_cho_de_xe = 1"; }
+  if (filters.co_may_nong_lanh === 'true') { sql += " AND co_may_nong_lanh = 1"; }
+  if (filters.co_giuong === 'true') { sql += " AND co_giuong = 1"; }
+  if (filters.co_tu_quan_ao === 'true') { sql += " AND co_tu_quan_ao = 1"; }
+  if (filters.co_ban_ghe === 'true') { sql += " AND co_ban_ghe = 1"; }
+  if (filters.co_ban_cong === 'true') { sql += " AND co_ban_cong = 1"; }
 
   db.query(sql, params, (err, result) => {
     if (err) return callback(err, null);
     callback(null, result[0].total);
+  });
+};
+
+TinDang.incrementContact = (id, callback) => {
+  const sql = "UPDATE tin_dang SET luot_lien_he = luot_lien_he + 1 WHERE id = ?";
+  db.query(sql, id, (err, res) => {
+    if (err) return callback(err, null);
+    callback(null, { message: "Đã tăng lượt liên hệ", newCount: res.affectedRows });
   });
 };
 

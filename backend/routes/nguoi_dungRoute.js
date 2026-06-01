@@ -10,10 +10,10 @@ router.post('/register', nguoiDungController.create);       // POST /api/nguoi_d
 router.post('/register/chu-nha', nguoiDungController.registerLandlord);
 
 // === PROTECTED ROUTES ===
-router.get('/users', nguoiDungController.getAll);           // GET /api/nguoi_dung/users
-router.get('/users/:id', nguoiDungController.getById);      // GET /api/nguoi_dung/users/1
-router.put('/users/:id', nguoiDungController.update);       // PUT /api/nguoi_dung/users/1
-router.delete('/users/:id', nguoiDungController.delete);    // DELETE /api/nguoi_dung/users/1
+router.get('/users', nguoiDungController.getAll);
+router.get('/users/:id', nguoiDungController.getById);
+router.put('/users/:id', nguoiDungController.update);
+router.delete('/users/:id', nguoiDungController.delete);
 
 // === ADMIN ROUTES ===
 router.patch('/admin/users/:id/verify', nguoiDungController.verifyLandlord);

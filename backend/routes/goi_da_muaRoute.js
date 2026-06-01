@@ -27,4 +27,30 @@ router.put('/goi-da-mua/:id/cancel', /* authenticate, */ goiDaMuaController.canc
 // Xác nhận thanh toán & kích hoạt gói
 router.put('/goi-da-mua/:id/confirm-payment', /* authenticate, isAdmin, */ goiDaMuaController.confirmPayment);
 
+router.get('/report', async (req, res) => {
+  const { month, year, summary } = req.query;
+  
+  let sql = `SELECT SUM(tong_tien) as total, COUNT(*) as orders, AVG(tong_tien) as average FROM goi_da_mua WHERE trang_thai = 'hoat_dong'`;
+  const params = [];
+  
+  if (month && year) {
+    sql += ` AND MONTH(ngay_mua) = ? AND YEAR(ngay_mua) = ?`;
+    params.push(month, year);
+  }
+  
+  try {
+    const [result] = await db.query(sql, params);
+    res.json({
+      success: true,
+      data: {
+        totalRevenue: result[0]?.total || 0,
+        totalOrders: result[0]?.orders || 0,
+        averageOrder: result[0]?.average || 0
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 module.exports = router;

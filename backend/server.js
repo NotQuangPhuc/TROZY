@@ -1,8 +1,8 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const cron = require('node-cron'); // ✅ THÊM DÒNG NÀY: Import thư viện node-cron
-const db = require('./common/db'); // ✅ THÊM DÒNG NÀY: Import database (Sửa đường dẫn './common/db' nếu cần)
+const cron = require('node-cron');
+const db = require('./common/db');
 
 const app = express();
 const PORT = process.env.PORT || 3000;

@@ -114,6 +114,24 @@ const TinDangDetailScreen: React.FC<TinDangDetailScreenProps> = ({
     }
   };
 
+  const incrementContactCount = async (tinDangId: number) => {
+    try {
+      const response = await fetch(API_ENDPOINTS.INCREMENT_CONTACT(tinDangId), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const result = await response.json();
+      
+      if (result.success && detail) {
+        // Cập nhật local state để hiển thị số mới ngay
+        setDetail(prev => prev ? { ...prev, luot_lien_he: (prev.luot_lien_he || 0) + 1 } : prev);
+      }
+    } catch (error) {
+      console.warn('⚠️ Lỗi tăng lượt liên hệ:', error);
+      // Không alert lỗi để không làm phiền user, chỉ log để debug
+    }
+  };
+
   const checkSavedStatus = async (userId: number, tinDangId: number) => {
     try {
       const response = await fetch(
@@ -189,26 +207,37 @@ const TinDangDetailScreen: React.FC<TinDangDetailScreenProps> = ({
       return;
     }
 
+    if (!detail?.id) {
+      Alert.alert('Lỗi', 'Không tìm thấy thông tin tin đăng');
+      return;
+    }
+
     setSendingContact(true);
     try {
-      // Gọi API POST /tin-dang/:tinDangId/lien-he
-      const response = await fetch(`${API_ENDPOINTS.BASE_URL}/tin-dang/${detail?.id}/lien-he`, {
+      // ✅ Gọi API POST /tin-dang/:tinDangId/lien-he
+      const response = await fetch(`${API_ENDPOINTS.SEND_CONTACT(detail.id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ten_nguoi_lien_he: contactName,
+          tin_dang_id: detail.id,
+          ten_nguoi_lien_he: contactName || user?.ho_ten || 'Khách vãng lai',
           so_dien_thoai: contactPhone,
           email: contactEmail,
           noi_dung: contactMessage,
+          // ✅ Tự động gửi nguoi_dung_id nếu đã đăng nhập
+          ...(user?.id && { nguoi_dung_id: user.id }),
         }),
       });
 
       const result = await response.json();
 
       if (result.success) {
+        // ✅ Tăng lượt liên hệ trong bảng tin_dang
+        await incrementContactCount(detail.id);
+        
         Alert.alert('Tuyệt vời!', 'Lời nhắn của bạn đã được gửi thành công đến chủ nhà. Họ sẽ liên hệ lại với bạn sớm nhất.');
-        setContactModalVisible(false); // Đóng Modal
-        setContactMessage('Chào bạn, tôi đang quan tâm đến phòng trọ này. Vui lòng tư vấn thêm cho tôi nhé!'); // Reset tin nhắn
+        setContactModalVisible(false);
+        setContactMessage('Chào bạn, tôi đang quan tâm đến phòng trọ này. Vui lòng tư vấn thêm cho tôi nhé!');
       } else {
         Alert.alert('Lỗi', result.message || 'Không thể gửi lời nhắn lúc này.');
       }
@@ -313,6 +342,10 @@ const TinDangDetailScreen: React.FC<TinDangDetailScreenProps> = ({
 
   const handleCall = () => {
     if (detail?.so_dien_thoai) {
+      if (detail?.id) {
+        incrementContactCount(detail.id);
+      }
+      
       Alert.alert('Gọi điện', `Bạn có muốn gọi ${detail.ho_ten}?`, [
         { text: 'Hủy', style: 'cancel' },
         { text: 'Gọi', onPress: () => Linking.openURL(`tel:${detail.so_dien_thoai}`) }

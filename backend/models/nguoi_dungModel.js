@@ -222,4 +222,24 @@ Users.login = (email, password, callback) => {
   });
 };
 
+Users.updateWithConnection = (data, id, connection, callback) => {
+  const allowedFields = ['vai_tro', 'ho_ten', 'email', 'so_dien_thoai', 'trang_thai'];
+  const filteredData = {};
+  
+  allowedFields.forEach(field => {
+    if (data[field] !== undefined) filteredData[field] = data[field];
+  });
+
+  if (Object.keys(filteredData).length === 0) {
+    return callback(new Error("Không có trường hợp lệ để cập nhật"), null);
+  }
+
+  const sql = "UPDATE nguoi_dung SET ? WHERE id = ?";
+  connection.query(sql, [filteredData, id], (err, res) => {
+    if (err) return callback(err, null);
+    if (res.affectedRows === 0) return callback({ message: "Không tìm thấy user" }, null);
+    callback(null, { message: "Cập nhật user thành công" });
+  });
+};
+
 module.exports = Users;

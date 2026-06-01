@@ -8,6 +8,7 @@ router.get('/tin-dang', tinDangController.getAll);
 router.get('/tin-dang/approved', tinDangController.getApprovedListings);
 router.get('/tin-dang/my-listings', tinDangController.getMyListings);
 
+router.post('/tin-dang/:id/increment-contact', tinDangController.incrementContact);
 router.post('/tin-dang/:id/increment-view', tinDangController.incrementView);
 
 // Route có param đặt SAU cùng
