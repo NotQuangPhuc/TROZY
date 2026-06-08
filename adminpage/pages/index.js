@@ -6,9 +6,14 @@ import { Menu } from 'primereact/menu';
 import { Calendar } from 'primereact/calendar';
 import { Tag } from 'primereact/tag';
 import { Dialog } from 'primereact/dialog';
+import { Toast } from 'primereact/toast';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { LayoutContext } from '../layout/context/layoutcontext';
 import axios from 'axios';
+
+// ✅ Import thư viện xuất Excel
+import * as XLSX from 'xlsx';
+import { saveAs } from 'file-saver';
 
 const Dashboard = () => {
     // --- States Thống kê ---
@@ -18,13 +23,16 @@ const Dashboard = () => {
         totalUsers: 0,
         totalActivePackages: 0
     });
+
+    const [pendingApprovals, setPendingApprovals] = useState(0);
+    const [newContacts, setNewContacts] = useState(0);
+    const [expiringPosts, setExpiringPosts] = useState(0);
     
     const [recentListings, setRecentListings] = useState([]);
     const [salesData, setSalesData] = useState({});
     const [notifications, setNotifications] = useState([]);
     const [loading, setLoading] = useState(false);
     
-    // ✅ States mới cho tính năng lọc & báo cáo
     const [selectedMonth, setSelectedMonth] = useState(null);
     const [reportModalVisible, setReportModalVisible] = useState(false);
     const [reportData, setReportData] = useState(null);
@@ -32,6 +40,7 @@ const Dashboard = () => {
     
     const { layoutConfig } = useContext(LayoutContext);
     const menuRef = useRef(null);
+    const toast = useRef(null);
     const [lineOptions, setLineOptions] = useState(null);
 
     const API_BASE = 'http://localhost:3000/api';
@@ -52,7 +61,6 @@ const Dashboard = () => {
         });
     };
 
-    // --- Logic khởi tạo biểu đồ ---
     const initChartOptions = () => {
         const isLight = layoutConfig.colorScheme === 'light';
         const color = isLight ? '#495057' : '#ebedef';
@@ -67,7 +75,6 @@ const Dashboard = () => {
         });
     };
 
-    // ✅ Hàm xây dựng query params từ selectedMonth
     const buildDateParams = () => {
         if (!selectedMonth) return '';
         const month = selectedMonth.getMonth() + 1;
@@ -75,29 +82,46 @@ const Dashboard = () => {
         return `&month=${month}&year=${year}`;
     };
 
-    // --- Fetch & Process Data ---
     const fetchData = async () => {
         setLoading(true);
         try {
-            const [usersRes, listingsRes, ordersRes] = await Promise.all([
+            const [usersRes, listingsRes, ordersRes, contactsRes] = await Promise.all([
                 axios.get(`${API_BASE}/nguoi_dung/users?limit=1000`),
-                axios.get(`${API_BASE}/listings/home?limit=100`),
-                axios.get(`${API_BASE}/goi-da-mua?limit=1000`)
+                axios.get(`${API_BASE}/listings/home?limit=1000`),  // ✅ Tăng limit để đếm chính xác
+                axios.get(`${API_BASE}/goi-da-mua?limit=1000`),
+                axios.get(`${API_BASE}/lien-he?limit=1000`).catch(() => ({ data: { data: [] } }))  // ✅ Thêm API liên hệ
             ]);
 
             const allUsers = usersRes.data.data || [];
             const allListings = listingsRes.data.data || [];
             const allOrders = ordersRes.data.data || [];
+            const allContacts = contactsRes.data.data || [];
             
-            // Lưu data gốc
             setAllData({ users: allUsers, listings: allListings, orders: allOrders });
             
-            // Lọc data theo tháng đã chọn
+            // ✅ Tính toán cảnh báo
+            const pending = allListings.filter(l => l.trang_thai === 'cho_duyet').length;
+            const newContactCount = allContacts.filter(c => c.trang_thai === 'moi').length;
+            
+            // Tin sắp hết hạn (trong 7 ngày tới)
+            const now = new Date();
+            const sevenDaysLater = new Date(now);
+            sevenDaysLater.setDate(now.getDate() + 7);
+            const expiring = allListings.filter(l => {
+                if (!l.ngay_het_han || l.trang_thai !== 'da_duyet') return false;
+                const expiryDate = new Date(l.ngay_het_han);
+                return expiryDate <= sevenDaysLater && expiryDate > now;
+            }).length;
+            
+            setPendingApprovals(pending);
+            setNewContacts(newContactCount);
+            setExpiringPosts(expiring);
+            
+            // ... phần code còn lại giữ nguyên
             const filteredOrders = filterDataByMonth(allOrders, selectedMonth);
             const filteredListings = filterDataByMonth(allListings, selectedMonth);
             const filteredUsers = filterDataByMonth(allUsers, selectedMonth);
 
-            // 2. Tính toán doanh thu từ data đã lọc
             const revenue = filteredOrders.reduce((sum, order) => sum + parseFloat(order.tong_tien || 0), 0);
             
             setStats({
@@ -109,7 +133,6 @@ const Dashboard = () => {
 
             setRecentListings(filteredListings.slice(0, 5));
             
-            // 3. Xử lý thông báo từ data đã lọc
             setNotifications(filteredOrders.slice(0, 5).map(o => ({
                 user: o.ho_ten,
                 action: `đã mua gói "${o.ten_goi}"`,
@@ -117,7 +140,6 @@ const Dashboard = () => {
                 time: new Date(o.ngay_mua).toLocaleDateString('vi-VN')
             })));
 
-            // 4. Xử lý biểu đồ từ data đã lọc
             processChartData(filteredOrders);
 
         } catch (error) {
@@ -127,7 +149,6 @@ const Dashboard = () => {
         }
     };
 
-    // ✅ Re-fetch khi selectedMonth thay đổi
     useEffect(() => {
         fetchData();
     }, [selectedMonth]);
@@ -143,7 +164,6 @@ const Dashboard = () => {
 
         orders.forEach(order => {
             const date = new Date(order.ngay_mua);
-            // Chỉ tính data của năm đang chọn
             if (date.getFullYear() === displayYear) {
                 data[date.getMonth()] += parseFloat(order.tong_tien || 0);
             }
@@ -164,13 +184,107 @@ const Dashboard = () => {
 
     const formatCurrency = (v) => v?.toLocaleString('vi-VN', { style: 'currency', currency: 'VND' }) || '0 ₫';
 
-    // ✅ Hàm điều hướng xem tất cả tin đăng
     const handleViewAllListings = () => {
-        // Điều hướng trong cùng tab hiện tại
         window.location.href = 'http://localhost:3002/uikit/tindang/';
     };
 
-    // ✅ Hàm xem báo cáo doanh thu
+    // ✅ HÀM XUẤT EXCEL GIAO DỊCH
+    const handleExportTransactionsExcel = () => {
+        try {
+            const filteredOrders = filterDataByMonth(allData.orders, selectedMonth);
+            
+            if (filteredOrders.length === 0) {
+                toast.current.show({
+                    severity: 'warn',
+                    summary: 'Không có dữ liệu',
+                    detail: 'Không có giao dịch nào để xuất',
+                    life: 3000
+                });
+                return;
+            }
+
+            const excelData = filteredOrders.map((order, index) => ({
+                'STT': index + 1,
+                'Mã đơn hàng': order.id || '',
+                'Khách hàng': order.ho_ten || 'N/A',
+                'Email': order.email || '',
+                'Số điện thoại': order.so_dien_thoai || '',
+                'Tên gói dịch vụ': order.ten_goi || '',
+                'Số tiền': parseFloat(order.tong_tien || 0),
+                'Phương thức TT': order.phuong_thuc_thanh_toan || 'N/A',
+                'Trạng thái': order.trang_thai === 'hoat_dong' ? 'Đang hoạt động' : 
+                            order.trang_thai === 'hoan_tat' ? 'Hoàn tất' : 
+                            order.trang_thai === 'huy' ? 'Đã hủy' : order.trang_thai || 'N/A',
+                'Ngày mua': order.ngay_mua ? new Date(order.ngay_mua).toLocaleString('vi-VN') : '',
+                'Ngày kết thúc': order.ngay_ket_thuc ? new Date(order.ngay_ket_thuc).toLocaleString('vi-VN') : ''  // ✅ SỬA: dùng ngay_ket_thuc
+            }));
+
+            // ✅ Tạo workbook và worksheet
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(excelData);
+
+            // ✅ Thiết lập độ rộng cột
+            ws['!cols'] = [
+                { wch: 5 },   // STT
+                { wch: 12 },  // Mã đơn hàng
+                { wch: 20 },  // Khách hàng
+                { wch: 25 },  // Email
+                { wch: 15 },  // SĐT
+                { wch: 25 },  // Tên gói
+                { wch: 15 },  // Số tiền
+                { wch: 15 },  // Phương thức TT
+                { wch: 15 },  // Trạng thái
+                { wch: 20 },  // Ngày mua
+                { wch: 15 }   // Ngày hết hạn
+            ];
+
+            // ✅ Thêm sheet vào workbook
+            const sheetName = selectedMonth 
+                ? `Giao dịch ${selectedMonth.toLocaleDateString('vi-VN', { month: '2-digit', year: 'numeric' })}`
+                : 'Tất cả giao dịch';
+            
+            XLSX.utils.book_append_sheet(wb, ws, sheetName);
+
+            // ✅ Thêm sheet tổng hợp
+            const summaryData = [
+                { 'Chỉ số': 'Tổng số giao dịch', 'Giá trị': filteredOrders.length },
+                { 'Chỉ số': 'Tổng doanh thu', 'Giá trị': filteredOrders.reduce((sum, o) => sum + parseFloat(o.tong_tien || 0), 0) },
+                { 'Chỉ số': 'Giao dịch thành công', 'Giá trị': filteredOrders.filter(o => o.trang_thai === 'hoat_dong' || o.trang_thai === 'hoan_tat').length },
+                { 'Chỉ số': 'Giao dịch đã hủy', 'Giá trị': filteredOrders.filter(o => o.trang_thai === 'huy').length },
+                { 'Chỉ số': 'Giá trị trung bình', 'Giá trị': filteredOrders.reduce((sum, o) => sum + parseFloat(o.tong_tien || 0), 0) / (filteredOrders.length || 1) }
+            ];
+            const wsSummary = XLSX.utils.json_to_sheet(summaryData);
+            wsSummary['!cols'] = [{ wch: 25 }, { wch: 20 }];
+            XLSX.utils.book_append_sheet(wb, wsSummary, 'Tổng hợp');
+
+            // ✅ Xuất file
+            const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+            const blob = new Blob([wbout], { type: 'application/octet-stream' });
+            
+            const fileName = selectedMonth 
+                ? `GiaoDich_${selectedMonth.toLocaleDateString('vi-VN', { month: '2-digit', year: 'numeric' }).replace('/', '-')}.xlsx`
+                : `TatCa_GiaoDich_${new Date().toISOString().slice(0, 10)}.xlsx`;
+            
+            saveAs(blob, fileName);
+
+            toast.current.show({
+                severity: 'success',
+                summary: 'Xuất Excel thành công',
+                detail: `Đã xuất ${filteredOrders.length} giao dịch`,
+                life: 3000
+            });
+
+        } catch (error) {
+            console.error("Lỗi xuất Excel:", error);
+            toast.current.show({
+                severity: 'error',
+                summary: 'Lỗi',
+                detail: 'Không thể xuất file Excel',
+                life: 3000
+            });
+        }
+    };
+
     const handleViewRevenueReport = async () => {
         setReportModalVisible(true);
         setReportLoading(true);
@@ -181,7 +295,6 @@ const Dashboard = () => {
             setReportData(res.data);
         } catch (error) {
             console.error("Lỗi fetch report:", error);
-            // Fallback: tính toán từ data hiện có
             setReportData({
                 totalRevenue: stats.totalRevenue,
                 totalOrders: notifications.length,
@@ -192,16 +305,25 @@ const Dashboard = () => {
         }
     };
 
-    // ✅ Footer cho modal báo cáo
+    // ✅ Footer cho modal báo cáo - có nút xuất Excel
     const reportModalFooter = (
         <div className="flex justify-content-end gap-2">
             <Button label="Đóng" severity="secondary" onClick={() => setReportModalVisible(false)} />
-            <Button label="Xuất Excel" icon="pi pi-file-excel" severity="success" outlined />
+            <Button 
+                label="Xuất Excel" 
+                icon="pi pi-file-excel" 
+                severity="success" 
+                outlined 
+                onClick={handleExportTransactionsExcel}
+            />
         </div>
     );
 
     return (
         <div className="grid">
+            {/* ✅ Thêm Toast */}
+            <Toast ref={toast} />
+
             {/* Header & Filter */}
             <div className="col-12">
                 <div className="card flex flex-column md:flex-row md:align-items-center justify-content-between gap-3">
@@ -300,7 +422,6 @@ const Dashboard = () => {
                 <div className="card">
                     <div className="flex justify-content-between align-items-center mb-5">
                         <h5 className="m-0 font-bold">Tin đăng mới nhất</h5>
-                        {/* ✅ SỬA: Thêm onClick cho nút Xem tất cả */}
                         <Button 
                             label="Xem tất cả" 
                             icon="pi pi-arrow-right" 
@@ -345,7 +466,8 @@ const Dashboard = () => {
                         <h5 className="m-0 font-bold">Giao dịch gần đây</h5>
                         <Button type="button" icon="pi pi-ellipsis-v" className="p-button-rounded p-button-text p-button-plain" onClick={(e) => menuRef.current.toggle(e)} />
                         <Menu ref={menuRef} popup model={[
-                            { label: 'Xuất báo cáo', icon: 'pi pi-file-excel', command: handleViewRevenueReport }, 
+                            { label: 'Xuất báo cáo', icon: 'pi pi-file-excel', command: handleExportTransactionsExcel }, 
+                            { label: 'Xem chi tiết', icon: 'pi pi-chart-bar', command: handleViewRevenueReport },
                             { label: 'Tải lại', icon: 'pi pi-refresh', command: fetchData }
                         ]} />
                     </div>
@@ -371,7 +493,6 @@ const Dashboard = () => {
                         )}
                     </ul>
                     
-                    {/* ✅ SỬA: Thêm onClick cho nút Xem báo cáo doanh thu */}
                     <Button 
                         label="Xem báo cáo doanh thu" 
                         severity="info" 
@@ -382,19 +503,79 @@ const Dashboard = () => {
                     />
                 </div>
                 
-                {/* Một Card nhỏ phụ về người dùng */}
-                <div className="card mt-4 bg-primary text-white border-round-xl shadow-4 p-4">
-                    <div className="flex justify-content-between align-items-start">
-                        <div>
-                            <div className="text-xl font-bold mb-2">Hệ thống ổn định</div>
-                            <p className="m-0 opacity-80">Chào mừng Admin trở lại. Bạn có <b>{stats.totalUsers}</b> người dùng và <b>{stats.totalPosts}</b> tin đăng cần quản lý.</p>
+                {/* ✅ Card Cảnh báo cần xử lý */}
+                <div className="card mt-4 border-round-xl shadow-4 p-0 overflow-hidden" 
+                    style={{ background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' }}>
+                    <div className="p-4 text-white">
+                        <div className="flex align-items-center justify-content-between mb-3">
+                            <div className="flex align-items-center gap-2">
+                                <i className="pi pi-bell text-xl" />
+                                <span className="text-lg font-bold">Cảnh báo cần xử lý</span>
+                            </div>
+                            <Tag 
+                                value={`${pendingApprovals + newContacts + expiringPosts} mục`} 
+                                severity="danger" 
+                                rounded 
+                            />
                         </div>
-                        <i className="pi pi-shield text-4xl opacity-50"></i>
+
+                        <div className="flex flex-column gap-2">
+                            {/* Tin chờ duyệt */}
+                            <div 
+                                className="flex align-items-center justify-content-between p-2 border-round hover:bg-white-alpha-20 cursor-pointer transition-duration-200"
+                                onClick={() => window.location.href = 'http://localhost:3002/uikit/tindang'}
+                            >
+                                <div className="flex align-items-center gap-2">
+                                    <div className="w-2rem h-2rem flex align-items-center justify-content-center bg-yellow-400 border-circle">
+                                        <i className="pi pi-clock text-sm text-white" />
+                                    </div>
+                                    <span className="font-medium">Tin chờ duyệt</span>
+                                </div>
+                                <div className="flex align-items-center gap-2">
+                                    <span className="font-bold text-lg">{pendingApprovals}</span>
+                                    <i className="pi pi-arrow-right text-sm opacity-70" />
+                                </div>
+                            </div>
+
+                            {/* Liên hệ mới */}
+                            <div 
+                                className="flex align-items-center justify-content-between p-2 border-round hover:bg-white-alpha-20 cursor-pointer transition-duration-200"
+                                onClick={() => window.location.href = 'http://localhost:3002/uikit/lienhe'}
+                            >
+                                <div className="flex align-items-center gap-2">
+                                    <div className="w-2rem h-2rem flex align-items-center justify-content-center bg-blue-400 border-circle">
+                                        <i className="pi pi-inbox text-sm text-white" />
+                                    </div>
+                                    <span className="font-medium">Liên hệ mới</span>
+                                </div>
+                                <div className="flex align-items-center gap-2">
+                                    <span className="font-bold text-lg">{newContacts}</span>
+                                    <i className="pi pi-arrow-right text-sm opacity-70" />
+                                </div>
+                            </div>
+
+                            {/* Tin sắp hết hạn */}
+                            <div 
+                                className="flex align-items-center justify-content-between p-2 border-round hover:bg-white-alpha-20 cursor-pointer transition-duration-200"
+                                onClick={() => window.location.href = 'http://localhost:3002/uikit/tindang'}
+                            >
+                                <div className="flex align-items-center gap-2">
+                                    <div className="w-2rem h-2rem flex align-items-center justify-content-center bg-orange-400 border-circle">
+                                        <i className="pi pi-exclamation-triangle text-sm text-white" />
+                                    </div>
+                                    <span className="font-medium">Tin sắp hết hạn</span>
+                                </div>
+                                <div className="flex align-items-center gap-2">
+                                    <span className="font-bold text-lg">{expiringPosts}</span>
+                                    <i className="pi pi-arrow-right text-sm opacity-70" />
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            {/* ✅ MODAL BÁO CÁO DOANH THU */}
+            {/* MODAL BÁO CÁO DOANH THU */}
             <Dialog 
                 header="📊 Báo cáo doanh thu" 
                 visible={reportModalVisible} 

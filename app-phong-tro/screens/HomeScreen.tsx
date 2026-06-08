@@ -181,17 +181,6 @@ const HomeScreen = ({ user, onLogout, onGoToRegister, onGoToLogin, onGoToDetail,
     } catch (error) { console.error("Lỗi lấy provinces:", error); }
   };
 
-  const fetchDistrictsByProvince = async (province: any) => {
-    setLoadingModal(true);
-    setCurrentProvince(province);
-    try {
-      const response = await fetch(`${API_ENDPOINTS.DISTRICTS}?tinh_id=${province.id}`);
-      const result = await response.json();
-      if (result.success) setDistricts(result.data);
-    } catch (error) { Alert.alert("Lỗi", "Không thể lấy danh sách quận huyện"); } 
-    finally { setLoadingModal(false); }
-  };
-
   const checkSavedStatusForListings = async () => {
     if (!user?.id) return;
     try {
@@ -299,15 +288,6 @@ const HomeScreen = ({ user, onLogout, onGoToRegister, onGoToLogin, onGoToDetail,
     }
   };
 
-  const handleSelectFinalArea = (displayText: string, provinceId?: number, districtId?: number) => {
-    setSelectedAreaText(displayText);
-    setIsModalVisible(false);
-    setSearchQuery(''); setSearchResults([]); setIsSearching(false);
-    setPagination(prev => ({ ...prev, page: 1 }));
-    setFilterParams({ tinh_id: provinceId ?? null, quan_huyen_id: districtId ?? null });
-    setCurrentProvince(null); setDistricts([]);
-  };
-
   const handleSearchLocation = (query: string) => {
     setSearchQuery(query);
     if (!query.trim()) { setSearchResults([]); setIsSearching(false); return; }
@@ -320,6 +300,26 @@ const HomeScreen = ({ user, onLogout, onGoToRegister, onGoToLogin, onGoToDetail,
       ...matchedProvinces.map(p => ({ ...p, type: 'province' }))
     ];
     setSearchResults(results.slice(0, 10));
+  };
+
+  const fetchDistrictsByProvince = async (province: any) => {
+    setLoadingModal(true);
+    setCurrentProvince(province);
+    try {
+      const response = await fetch(`${API_ENDPOINTS.DISTRICTS}?tinh_id=${province.id}`);
+      const result = await response.json();
+      if (result.success) setDistricts(result.data);
+    } catch (error) { Alert.alert("Lỗi", "Không thể lấy danh sách quận huyện"); } 
+    finally { setLoadingModal(false); }
+  };
+
+  const handleSelectFinalArea = (displayText: string, provinceId?: number, districtId?: number) => {
+    setSelectedAreaText(displayText);
+    setIsModalVisible(false);
+    setSearchQuery(''); setSearchResults([]); setIsSearching(false);
+    setPagination(prev => ({ ...prev, page: 1 }));
+    setFilterParams({ tinh_id: provinceId ?? null, quan_huyen_id: districtId ?? null });
+    setCurrentProvince(null); setDistricts([]);
   };
 
   const handleSelectSuggestion = (item: any) => {
@@ -430,7 +430,7 @@ const HomeScreen = ({ user, onLogout, onGoToRegister, onGoToLogin, onGoToDetail,
   );
 
   const renderFeaturedBadge = (vipConfig: VipConfig) => {
-    if (vipConfig.priority >= 4 || vipConfig.isVip) {
+    if (vipConfig.priority >= 4) { 
       return (
         <View style={[styles.featuredBadge, { backgroundColor: vipConfig.color }]}>
           <View style={styles.featuredBadgeGlow} />
@@ -467,7 +467,14 @@ const HomeScreen = ({ user, onLogout, onGoToRegister, onGoToLogin, onGoToDetail,
             <Ionicons name={isSaved ? 'heart' : 'heart-outline'} size={20} color={isSaved ? '#e03c31' : '#fff'} />
           </TouchableOpacity>
           {Boolean(item.co_video) && <View style={styles.videoBadgeSmall}><Ionicons name="play" size={12} color="#fff" /></View>}
-          {vipConfig.isVip && vipConfig.priority >= 4 && <View style={[styles.vipBadge, { backgroundColor: vipConfig.color }]}><Text style={styles.vipBadgeText}>VIP {vipConfig.priority === 5 ? 'NỔI BẬT' : vipConfig.priority - 1}</Text></View>}
+          {vipConfig.priority >= 4 ? (
+              renderFeaturedBadge(vipConfig)
+            ) : vipConfig.priority >= 2 ? (
+              <View style={[styles.vipBadge, { backgroundColor: vipConfig.color }]}>
+                <Ionicons name="star" size={10} color="#fff" style={{ marginRight: 3 }} />
+                <Text style={styles.vipBadgeText}>NỔI BẬT</Text>
+              </View>
+            ) : null}
           {renderFeaturedBadge(vipConfig)}
         </View>
 
@@ -627,7 +634,7 @@ const HomeScreen = ({ user, onLogout, onGoToRegister, onGoToLogin, onGoToDetail,
         onEndReachedThreshold={0.3} 
         ListFooterComponent={renderFooter} 
         ListHeaderComponent={<>
-          <View style={styles.introSection}><Text style={styles.mainTitle}>App thông tin Phòng Trọ số 1 Việt Nam</Text><Text style={styles.subTitle}>App tìm kiếm, đăng tin cho thuê phòng trọ miễn phí, uy tín, hiệu quả.</Text></View>
+          <View style={styles.introSection}><Text style={styles.mainTitle}>App thông tin Phòng Trọ số 1 Việt Nam</Text><Text style={styles.subTitle}>App tìm kiếm, đăng tin cho thuê phòng trọ uy tín, hiệu quả.</Text></View>
           <View style={styles.tabContainer}>{['Đề xuất', 'Mới đăng', 'Blog'].map((tab) => (<TouchableOpacity key={tab} onPress={() => setActiveTab(tab)} style={[styles.tabItem, activeTab === tab && styles.activeTabBorder]}><Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>{tab}</Text></TouchableOpacity>))}</View>
           {loadingListings && pagination.page === 1 && listings.length === 0 && activeTab !== 'Blog' && (<View style={styles.loadingContainer}><ActivityIndicator size="large" color="#ff6600" /><Text style={styles.loadingText}>Đang tải tin đăng...</Text></View>)}
         </>} 
@@ -673,8 +680,22 @@ const styles = StyleSheet.create({
   listingImageLarge: { resizeMode: 'cover' },
   saveButton: { position: 'absolute', top: 10, right: 10, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0, 0, 0, 0.5)', justifyContent: 'center', alignItems: 'center', zIndex: 10 },
   videoBadgeSmall: { position: 'absolute', top: 10, left: 10, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center' },
-  vipBadge: { position: 'absolute', top: 10, left: 45, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  vipBadgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  vipBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,  // ✅ Giảm từ 45 xuống 10 để về sát trái
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    flexDirection: 'row',  // ✅ Để icon và text nằm ngang
+    alignItems: 'center',  // ✅ Căn giữa theo chiều dọc
+    zIndex: 15,
+  },
+  vipBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '700',
+  },
   cardContent: { padding: 12 },
   cardContentLarge: { padding: 16 },
   starsRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },

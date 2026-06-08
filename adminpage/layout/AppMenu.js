@@ -29,11 +29,12 @@ const AppMenu = () => {
             label: 'Quản lý',
             items: [
                 { label: 'Người dùng', icon: 'pi pi-fw pi-users', to: '/uikit/nguoidung' },
-                { label: 'Tin đăng', icon: 'pi pi-fw pi-tags', to: '/uikit/tindang' },
-                { label: 'Địa danh', icon: 'pi pi-fw pi-box', to: '/uikit/diadanh' },
-                { label: 'Bài viết', icon: 'pi pi-fw pi-star', to: '/uikit/baiviet' },
+                { label: 'Tin đăng', icon: 'pi pi-fw pi-list', to: '/uikit/tindang' },
+                { label: 'Địa danh', icon: 'pi pi-fw pi-map-marker', to: '/uikit/diadanh' },
+                { label: 'Bài viết', icon: 'pi pi-fw pi-file-edit', to: '/uikit/baiviet' },
                 { label: 'Gói dịch vụ', icon: 'pi pi-fw pi-gift', to: '/uikit/goidichvu' },
-                { label: 'Gói đã mua', icon: 'pi pi-fw pi-shopping-cart', to: '/uikit/goidamua' },
+                { label: 'Gói đã mua', icon: 'pi pi-fw pi-wallet', to: '/uikit/goidamua' },
+                { label: 'Liên hệ', icon: 'pi pi-fw pi-inbox', to: '/uikit/lienhe' },
             ]
         }
     ];

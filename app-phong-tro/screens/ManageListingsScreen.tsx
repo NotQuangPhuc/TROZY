@@ -600,8 +600,17 @@ const ManageListingsScreen = ({ user, onGoBack, onEditListing }: any) => {
       <View style={styles.filterBar}>
         <View style={styles.searchBox}>
           <Ionicons name="search" size={20} color="#999" />
-          <TextInput style={styles.searchInput} placeholder="Tìm kiếm tin..." value={searchQuery} onChangeText={setSearchQuery} clearButtonMode="while-editing" />
-          {searchQuery.length > 0 && (<TouchableOpacity onPress={() => setSearchQuery('')}><Ionicons name="close-circle" size={20} color="#999" /></TouchableOpacity>)}
+          <TextInput 
+            style={styles.searchInput} 
+            placeholder="Tìm kiếm tin..." 
+            value={searchQuery} 
+            onChangeText={setSearchQuery} 
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Ionicons name="close-circle" size={20} color="#999" />
+            </TouchableOpacity>
+          )}
         </View>
         <TouchableOpacity style={styles.filterButton} onPress={() => setShowFilterModal(true)}>
           <Ionicons name="filter" size={20} color="#666" />

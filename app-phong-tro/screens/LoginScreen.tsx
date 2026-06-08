@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   StyleSheet, Text, View, TextInput, TouchableOpacity, Alert, 
-  KeyboardAvoidingView, Platform, TouchableWithoutFeedback, Keyboard 
+  KeyboardAvoidingView, Platform, TouchableWithoutFeedback, Keyboard, Image 
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons'; // Import thêm bộ icon
 import { API_ENDPOINTS } from '../config/apiConfig'; 
@@ -10,6 +10,7 @@ const LoginScreen = ({ onLoginSuccess, onSwitchRegister }: any) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false); // State để ẩn/hiện mật khẩu
+  const logo = require('../assets/logo-app-trozy.png');
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -44,7 +45,11 @@ const LoginScreen = ({ onLoginSuccess, onSwitchRegister }: any) => {
     >
       <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
         <View style={styles.inner}>
-          <Text style={styles.title}>Đăng nhập</Text>
+          <Image
+            source={logo}
+            style={styles.logo}
+            resizeMode="contain"
+          />
           
           <TextInput 
             style={styles.input} 
@@ -104,9 +109,22 @@ const LoginScreen = ({ onLoginSuccess, onSwitchRegister }: any) => {
 export default LoginScreen;
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  inner: { flex: 1, justifyContent: 'center', padding: 20 },
-  title: { fontSize: 26, fontWeight: 'bold', color: '#0056b3', marginBottom: 30, textAlign: 'center' },
+  container: { 
+    flex: 1, 
+    backgroundColor: '#fff' 
+  },
+  inner: { 
+    flex: 1, 
+    justifyContent: 'center', 
+    padding: 20 
+  },
+  title: { 
+    fontSize: 22,
+    fontWeight: '600',
+    color: '#666',
+    textAlign: 'center',
+    marginBottom: 30, 
+  },
   input: { 
     borderWidth: 1, 
     borderColor: '#ddd', 
@@ -116,7 +134,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#fafafa',
     fontSize: 16
   },
-  // Style cho vùng chứa mật khẩu
   passwordContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -134,6 +151,20 @@ const styles = StyleSheet.create({
   eyeIcon: {
     paddingHorizontal: 15
   },
-  btnLogin: { backgroundColor: '#0056b3', padding: 15, borderRadius: 8, alignItems: 'center' },
-  btnText: { color: '#fff', fontWeight: 'bold', fontSize: 16 }
+  btnLogin: { 
+    backgroundColor: '#0056b3', 
+    padding: 15, 
+    borderRadius: 8, 
+    alignItems: 'center' 
+  },
+  btnText: { 
+    color: '#fff', 
+    fontWeight: 'bold', 
+    fontSize: 16 
+  },
+  logo: {
+    width: 250,
+    height: 160,
+    alignSelf: 'center',
+  },
 });

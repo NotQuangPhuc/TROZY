@@ -106,7 +106,7 @@ const Layout = (props) => {
     return (
         <React.Fragment>
             <Head>
-                <title>DQP Store</title>
+                <title>TROZY</title>
                 <meta charSet="UTF-8" />
                 <meta name="description" content="The ultimate collection of design-agnostic, flexible and accessible React UI Components." />
                 <meta name="robots" content="index, follow" />

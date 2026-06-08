@@ -60,7 +60,7 @@ const LoginPage = () => {
                     ho_ten: user.ho_ten,
                     email: user.email,
                     vai_tro: user.vai_tro,
-                    avatar: user.anh_dai_dien,
+                    anh_dai_dien: user.anh_dai_dien,
                     token: data.data?.token,
                     loginTime: new Date().toISOString(),
                 };

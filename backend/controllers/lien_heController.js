@@ -2,15 +2,22 @@ const LienHe = require('../models/lien_heModel');
 
 // Gửi liên hệ mới (Public & Auth)
 exports.create = (req, res) => {
-  const { tin_dang_id, ten_nguoi_lien_he, so_dien_thoai, email, noi_dung } = req.body;
+  // ✅ Thêm nguoi_dung_id vào destructuring
+  const { tin_dang_id, ten_nguoi_lien_he, so_dien_thoai, email, noi_dung, nguoi_dung_id } = req.body;
 
   if (!tin_dang_id || (!so_dien_thoai && !email)) {
-    return res.status(400).json({ success: false, message: "Thiếu tin_dang_id hoặc thông tin liên hệ (SĐT/Email)" });
+    return res.status(400).json({ 
+      success: false, 
+      message: "Thiếu tin_dang_id hoặc thông tin liên hệ (SĐT/Email)" 
+    });
   }
+
+  // ✅ Ưu tiên lấy từ body (frontend gửi), fallback sang req.user (middleware auth)
+  const finalUserId = nguoi_dung_id || req.user?.id || null;
 
   const newLienHe = {
     tin_dang_id,
-    nguoi_dung_id: req.user?.id || null, // Tự gán nếu đã đăng nhập
+    nguoi_dung_id: finalUserId, // ✅ Giờ sẽ lưu đúng ID người dùng
     ten_nguoi_lien_he: ten_nguoi_lien_he?.trim(),
     so_dien_thoai: so_dien_thoai?.trim(),
     email: email?.trim(),
@@ -21,11 +28,22 @@ exports.create = (req, res) => {
   LienHe.create(newLienHe, (err, result) => {
     if (err) {
       if (err.code === 'ER_NO_REFERENCED_ROW_2') {
-        return res.status(404).json({ success: false, message: "Không tìm thấy tin đăng" });
+        return res.status(404).json({ 
+          success: false, 
+          message: "Không tìm thấy tin đăng hoặc người dùng" 
+        });
       }
-      return res.status(500).json({ success: false, message: "Lỗi server", error: err.message });
+      return res.status(500).json({ 
+        success: false, 
+        message: "Lỗi server", 
+        error: err.message 
+      });
     }
-    res.status(201).json({ success: true, message: "Gửi liên hệ thành công", data: result });
+    res.status(201).json({ 
+      success: true, 
+      message: "Gửi liên hệ thành công", 
+      data: result 
+    });
   });
 };
 

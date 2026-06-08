@@ -342,13 +342,17 @@ const TinDangDetailScreen: React.FC<TinDangDetailScreenProps> = ({
 
   const handleCall = () => {
     if (detail?.so_dien_thoai) {
-      if (detail?.id) {
-        incrementContactCount(detail.id);
-      }
-      
       Alert.alert('Gọi điện', `Bạn có muốn gọi ${detail.ho_ten}?`, [
         { text: 'Hủy', style: 'cancel' },
-        { text: 'Gọi', onPress: () => Linking.openURL(`tel:${detail.so_dien_thoai}`) }
+        { 
+          text: 'Gọi', 
+          onPress: () => {
+            if (detail?.id) {
+              incrementContactCount(detail.id);
+            }
+            Linking.openURL(`tel:${detail.so_dien_thoai}`);
+          } 
+        }
       ]);
     }
   };
